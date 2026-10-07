@@ -1,0 +1,11 @@
+data/
+mlruns/
+mlartifacts/
+*.onnx
+*.gguf
+*.pt
+*.safetensors
+.env
+__pycache__/
+.venv/
+.ipynb_checkpoints/
