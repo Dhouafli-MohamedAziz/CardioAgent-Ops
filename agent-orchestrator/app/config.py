@@ -48,6 +48,13 @@ class Settings(BaseModel):
         default_factory=lambda: float(os.getenv("REQUEST_TIMEOUT_S", "30.0")),
         gt=0.0,
     )
+    mlflow_tracking_uri: str = Field(
+        default_factory=lambda: os.getenv("MLFLOW_TRACKING_URI", "http://mlflow-server:5000").rstrip("/")
+    )
+    mlflow_telemetry_enabled: bool = Field(
+        default_factory=lambda: os.getenv("MLFLOW_TELEMETRY_ENABLED", "false").lower()
+        in {"1", "true", "yes"}
+    )
 
 
 @lru_cache

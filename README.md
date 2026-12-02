@@ -8,7 +8,7 @@ The project follows the ENSIT mini-project specification. The design also adopts
 
 ## Architecture
 
-All six microservices communicate over an internal Docker bridge network named `docker-network`.
+All six microservices communicate over an internal Docker bridge network named `docker-network` (see [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for request lifecycle, security boundaries, and deliverable mapping).
 
 ```text
 [ Client / Clinician ]
@@ -295,20 +295,21 @@ llm-server/             OpenAI-compatible LLM serving
 mlflow-server/          MLflow tracking server
 llm_finetuning/         QLoRA script + medical instruction dataset
 scripts/data/           reproducible manifest builder + rebalancing
+docs/ARCHITECTURE.md   system topology, request lifecycle, deliverable map
 docs/CONTRACTS.md       inter-service HTTP/JSON contracts
 docs/ROADMAP.md         remaining work and priorities
 audio_engine/docs/LEARNING.md  design trade-offs
-docker-compose.yml      6-service local deployment
+docker-compose.yml      6-service local deployment (+ optional ollama profile)
 ```
 
 ---
 
 ## Known limitations and next steps
 
-- **LLM fine-tuning is not yet executed.** `llm_finetuning/train_qlora.py` and the JSONL dataset are present, but no adapter/GGUF artifact is committed and `llm-server` defaults to the deterministic grounded backend. Set `LLM_BACKEND=ollama` after building a model with `llm-server/Modelfile`.
-- **MLflow Model Registry registration** is not yet wired into the training script; runs and artifacts are logged.
-- **No PII detector or output-policy guardrail** beyond prompt validation and Pydantic schemas.
+- **LLM serving default:** `llm-server` defaults to the deterministic `grounded` backend so Docker Compose and CI run offline without GPU dependencies. To serve a quantized GGUF model via Dockerized Ollama, start with `docker compose --profile ollama up -d`, load `llm-server/Modelfile`, and set `LLM_BACKEND=ollama`.
+- **QLoRA training scope:** `llm_finetuning/train_qlora.py` and the 108-record `cardio_instructions.jsonl` dataset target `Qwen/Qwen2.5-1.5B-Instruct` for 6 GB VRAM GPUs (or `Qwen/Qwen2.5-7B-Instruct` on larger GPUs); GGUF conversion/merging for Ollama is an explicit post-training step.
+- **MLflow Model Registry & telemetry:** `train_benchmark.py` registers `cardio_pcg_classifier` in the MLflow Model Registry, and `audio-engine` / `agent-orchestrator` emit best-effort anonymized telemetry when `MLFLOW_TELEMETRY_ENABLED=true`.
 - **Raw datasets are gitignored.** The build/rebalance scripts are part of the repository, but the original PASCAL/PhysioNet roots and merged `data/` folder are local; regenerate the manifest with `python -m scripts.data.build_dataset`.
-- CI does not yet enforce a coverage floor or run the LLM fine-tuning tests.
+- **Remaining Phase 6 evaluation items:** a consolidated 5-model latency/memory/VRAM benchmark table and an automated clinical-safety / answer-faithfulness evaluation set are still open.
 
 See [`docs/ROADMAP.md`](docs/ROADMAP.md) for the phased finish plan.

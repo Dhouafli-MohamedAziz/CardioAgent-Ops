@@ -3,6 +3,8 @@
 import json
 from pathlib import Path
 
+from mlflow.tracking import MlflowClient
+
 from app.config import Settings
 from app.inference import OnnxAudioClassifier
 from app.preprocessing import preprocess_wav_bytes
@@ -66,3 +68,8 @@ def test_5_model_benchmark_and_onnx_roundtrip(tmp_path: Path) -> None:
     assert len(probs) == len(pre.windows)
     assert 0.0 <= agg_prob <= 1.0
     assert label in {"normal", "pathological"}
+
+    # Verify the winning model was registered in MLflow Model Registry
+    client = MlflowClient(tracking_uri=tracking_uri)
+    versions = client.search_model_versions("name='cardio_pcg_classifier'")
+    assert len(versions) >= 1

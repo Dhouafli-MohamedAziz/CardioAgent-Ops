@@ -89,6 +89,10 @@ class Settings(BaseModel):
     mlflow_tracking_uri: str = Field(
         default_factory=lambda: os.getenv("MLFLOW_TRACKING_URI", "http://mlflow-server:5000"),
     )
+    mlflow_telemetry_enabled: bool = Field(
+        default_factory=lambda: os.getenv("MLFLOW_TELEMETRY_ENABLED", "false").lower()
+        in {"1", "true", "yes"},
+    )
 
 
 @lru_cache

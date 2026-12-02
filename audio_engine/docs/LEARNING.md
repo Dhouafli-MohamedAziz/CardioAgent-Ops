@@ -1,5 +1,10 @@
 # Audio Engine Design Decisions & Engineering Log
 
+## 2026-12-02 — Architecture, RAG Store, & LLM Serving Trade-offs
+- **Qdrant vs. FAISS:** Qdrant is required/supported by the project specification and runs as a dedicated HTTP microservice with persistent storage (`qdrant_data`), payload filtering, and clean separation from `agent-orchestrator`. FAISS would require embedding the index inside an application process and building a custom persistence layer.
+- **Ollama / GGUF vs. vLLM:** Ollama runs quantized GGUF models on CPU or consumer GPUs (6–8 GB VRAM) with zero extra serving boilerplate and matches the specification; vLLM targets datacenter GPUs with high-throughput PagedAttention and is unnecessary for local single-clinician demos.
+- **Grounded Local Fallback vs. Trained QLoRA LLM:** `llm-server` defaults to `LLM_BACKEND=grounded` so `docker compose up` and CI/CD pass deterministically on any machine without a 4–8 GB model download. `llm_finetuning/train_qlora.py` provides the 4-bit NF4 QLoRA adaptation path (`Qwen/Qwen2.5-1.5B-Instruct` for 6 GB VRAM, `Qwen/Qwen2.5-7B-Instruct` for larger GPUs), and an optional `ollama` Compose profile enables switching via `LLM_BACKEND=ollama`.
+
 ## 2026-12-02 — CI/CD/CT Trade-offs
 - **Per-Service Coverage Floors:** floors are calibrated to the measured baseline (85% for gateway/orchestrator/audio/LLM, 80% for vector-db, 40% for fine-tuning, 70% for data scripts) rather than a single 80% target. The fine-tuning floor is lower because the QLoRA training path requires a GPU and heavy dependencies that CI intentionally does not execute.
 - **GitHub Actions Layer Cache:** each service build uses `type=gha` with a per-service scope, so the vector-db (FastEmbed) and MLflow images benefit from cached layers on later runs; the first run is slower.

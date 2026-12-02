@@ -67,9 +67,8 @@ def run_qlora_training(cfg: QLoRAConfig) -> dict[str, Any]:
         AutoModelForCausalLM,
         AutoTokenizer,
         BitsAndBytesConfig,
-        TrainingArguments,
     )
-    from trl import SFTTrainer
+    from trl import SFTConfig, SFTTrainer
 
     records = load_instruction_dataset(cfg.dataset_path)
     formatted = [{"text": format_chat_prompt(rec)} for rec in records]
@@ -98,12 +97,13 @@ def run_qlora_training(cfg: QLoRAConfig) -> dict[str, Any]:
         cfg.base_model,
         quantization_config=bnb_config,
         device_map="auto",
+        use_kernels=False,
     )
 
     mlflow.set_tracking_uri(cfg.mlflow_tracking_uri)
     mlflow.set_experiment(cfg.experiment_name)
 
-    training_args = TrainingArguments(
+    training_args = SFTConfig(
         output_dir=str(cfg.output_dir),
         per_device_train_batch_size=cfg.batch_size,
         num_train_epochs=cfg.num_epochs,
@@ -111,6 +111,9 @@ def run_qlora_training(cfg: QLoRAConfig) -> dict[str, Any]:
         logging_steps=1,
         save_strategy="epoch",
         bf16=torch.cuda.is_available(),
+        gradient_checkpointing=True,
+        dataset_text_field="text",
+        max_length=cfg.max_seq_length,
         report_to=["mlflow"],
     )
 
@@ -128,14 +131,14 @@ def run_qlora_training(cfg: QLoRAConfig) -> dict[str, Any]:
             model=model,
             train_dataset=dataset,
             peft_config=lora_config,
-            dataset_text_field="text",
-            max_seq_length=cfg.max_seq_length,
-            tokenizer=tokenizer,
+            processing_class=tokenizer,
             args=training_args,
         )
         result = trainer.train()
         trainer.save_model(str(cfg.output_dir))
+        tokenizer.save_pretrained(str(cfg.output_dir))
         mlflow.log_metric("train_loss", float(result.training_loss))
+        mlflow.log_artifacts(str(cfg.output_dir), artifact_path="adapter")
         return {"train_loss": float(result.training_loss), "output_dir": str(cfg.output_dir)}
 
 
@@ -148,11 +151,28 @@ def main() -> None:
         default=Path("data/cardio_instructions.jsonl"),
         help="Path to medical JSONL dataset",
     )
-    parser.add_argument("--base-model", default="Qwen/Qwen2.5-7B-Instruct")
+    parser.add_argument(
+        "--base-model",
+        default="Qwen/Qwen2.5-1.5B-Instruct",
+        help="HuggingFace model ID (use Qwen/Qwen2.5-1.5B-Instruct for 6 GB VRAM)",
+    )
+    parser.add_argument("--output-dir", type=Path, default=Path("outputs/cardio_qwen_qlora"))
+    parser.add_argument("--tracking-uri", default="http://localhost:5000")
+    parser.add_argument("--epochs", type=int, default=3)
+    parser.add_argument("--batch-size", type=int, default=1)
+    parser.add_argument("--max-seq-length", type=int, default=512)
     parser.add_argument("--validate-only", action="store_true", help="Validate JSONL without GPU")
     args = parser.parse_args()
 
-    cfg = QLoRAConfig(base_model=args.base_model, dataset_path=args.dataset)
+    cfg = QLoRAConfig(
+        base_model=args.base_model,
+        dataset_path=args.dataset,
+        output_dir=args.output_dir,
+        mlflow_tracking_uri=args.tracking_uri,
+        num_epochs=args.epochs,
+        batch_size=args.batch_size,
+        max_seq_length=args.max_seq_length,
+    )
     records = load_instruction_dataset(cfg.dataset_path)
     print(f"Validated {len(records)} instruction records from {cfg.dataset_path}.")
     if args.validate_only:

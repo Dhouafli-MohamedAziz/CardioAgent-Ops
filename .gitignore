@@ -34,6 +34,7 @@ audio_engine/data/
 *.pt
 *.gguf
 *.safetensors
+llm_finetuning/outputs/
 
 # Deliverables exception (per CLAUDE.md: cardio_model.onnx & cardio_model_meta.json are committed deliverables)
 *.onnx

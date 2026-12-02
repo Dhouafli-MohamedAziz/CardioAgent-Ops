@@ -22,6 +22,7 @@ services:
       - "${AUDIO_ENGINE_PORT:-8002}:8002"
     environment:
       - MLFLOW_TRACKING_URI=http://mlflow-server:5000
+      - MLFLOW_TELEMETRY_ENABLED=${MLFLOW_TELEMETRY_ENABLED:-true}
       - MODEL_DIR=/app/models
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
     depends_on:
@@ -57,6 +58,8 @@ services:
       - AUDIO_ENGINE_URL=${AUDIO_ENGINE_URL:-http://audio-engine:8002}
       - VECTOR_DB_URL=${VECTOR_DB_URL:-http://vector-db:6333}
       - LLM_SERVER_URL=${LLM_SERVER_URL:-http://llm-server:11434}
+      - MLFLOW_TRACKING_URI=http://mlflow-server:5000
+      - MLFLOW_TELEMETRY_ENABLED=${MLFLOW_TELEMETRY_ENABLED:-true}
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
     depends_on:
       - audio-engine
@@ -104,7 +107,20 @@ services:
     environment:
       - LLM_BACKEND=${LLM_BACKEND:-grounded}
       - DEFAULT_MODEL=${DEFAULT_MODEL:-meditron-7b}
+      - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-http://ollama:11434}
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
+    networks:
+      - docker-network
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: ollama
+    profiles: ["ollama"]
+    restart: unless-stopped
+    ports:
+      - "11435:11434"
+    volumes:
+      - ollama_data:/root/.ollama
     networks:
       - docker-network
 
@@ -112,6 +128,7 @@ volumes:
   mlflow_data:
   qdrant_data:
   hf_cache:
+  ollama_data:
 
 networks:
   docker-network:

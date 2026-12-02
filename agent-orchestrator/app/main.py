@@ -23,6 +23,7 @@ from app.schemas import (
     OrchestrateResponse,
     Telemetry,
 )
+from app.telemetry import log_orchestration_telemetry
 
 logger = logging.getLogger("agent_orchestrator")
 
@@ -105,6 +106,7 @@ def create_app(
 
     @application.post("/api/v1/orchestrate", response_model=None)
     async def orchestrate(
+        request: Request,
         file: Annotated[UploadFile, File(...)],
         compiled_graph: Annotated[Any, Depends(get_graph)],
         session_id: Annotated[str | None, Form()] = None,
@@ -144,6 +146,19 @@ def create_app(
         final_state: OrchestratorState = await compiled_graph.ainvoke(initial_state)
         total_ms = (time.perf_counter() - t0) * 1000.0
         response = _assemble_response(request_id, final_state, total_ms)
+
+        if cfg.mlflow_telemetry_enabled:
+            await log_orchestration_telemetry(
+                request.app.state.http_client,
+                cfg.mlflow_tracking_uri,
+                request_id=request_id,
+                label=response.audio_analysis.label,
+                audio_engine_latency_ms=response.telemetry.audio_engine_latency_ms,
+                vector_db_latency_ms=response.telemetry.vector_db_latency_ms,
+                llm_server_latency_ms=response.telemetry.llm_server_latency_ms,
+                total_latency_ms=response.telemetry.total_latency_ms,
+                n_citations=len(response.clinical_assessment.citations),
+            )
 
         logger.info(
             "orchestration_completed request_id=%s patient_hash=%s label=%s total_ms=%.2f",

@@ -1,6 +1,8 @@
 """CardioAgent-Ops Audio Engine FastAPI application."""
 
+import asyncio
 import logging
+import time
 from contextlib import asynccontextmanager
 from typing import Annotated
 
@@ -11,6 +13,7 @@ from app.errors import AudioEngineError, register_exception_handlers
 from app.inference import OnnxAudioClassifier
 from app.preprocessing import preprocess_wav_bytes
 from app.schemas import HealthResponse, PredictResponse
+from app.telemetry import log_prediction_telemetry
 
 logger = logging.getLogger("audio_engine")
 
@@ -83,11 +86,14 @@ def create_app(
         loaded_classifier: Annotated[OnnxAudioClassifier, Depends(get_classifier)],
     ) -> PredictResponse:
         """Preprocess PCG WAV audio and run ONNX Runtime classification."""
+        t0 = time.perf_counter()
         data = await file.read()
         pre = preprocess_wav_bytes(data, cfg)
         window_probs, agg_prob, label = loaded_classifier.predict_windows(
             pre.windows, cfg
         )
+        latency_ms = (time.perf_counter() - t0) * 1000.0
+        model_info = loaded_classifier.model_info()
 
         # Privacy rule: log only SHA-256 hash and acoustic metrics, never raw audio or filenames.
         logger.info(
@@ -100,6 +106,25 @@ def create_app(
             agg_prob,
         )
 
+        if cfg.mlflow_telemetry_enabled:
+            asyncio.create_task(
+                asyncio.to_thread(
+                    log_prediction_telemetry,
+                    cfg.mlflow_tracking_uri,
+                    sha256_hash=pre.sha256_hash,
+                    label=label,
+                    probability=agg_prob,
+                    threshold=loaded_classifier.threshold,
+                    n_windows=len(pre.windows),
+                    rms=pre.signal_quality.rms,
+                    clipping_ratio=pre.signal_quality.clipping_ratio,
+                    duration_s=pre.duration_s,
+                    inference_latency_ms=latency_ms,
+                    model_name=model_info.name,
+                    model_version=model_info.version,
+                )
+            )
+
         return PredictResponse(
             label=label,
             probability_pathological=agg_prob,
@@ -108,7 +133,7 @@ def create_app(
             window_probabilities=window_probs,
             duration_s=pre.duration_s,
             signal_quality=pre.signal_quality,
-            model=loaded_classifier.model_info(),
+            model=model_info,
         )
 
     return application

@@ -4,11 +4,18 @@ Status: working plan
 Last updated: 2026-12-02
 Owner: project team
 
-**Progress (2026-12-02):** Phase 0 documentation/verification and Phase 2 Advanced
-RAG are implemented. Phases 1, 3-6 remain.
+**Progress (2026-12-02):** Phases 0, 1, 2, 3, 4, 5, and 7 are implemented (with QLoRA fine-tuning running on RTX 3050 6 GB). Phase 6 (consolidated latency/VRAM report & clinical-safety eval set) and answer-faithfulness checks remain.
 
-- Phase 0: README refreshed, 44 tests passing, all 6 containers healthy,
+- Phase 0: README refreshed, 44+ tests passing, all 6 containers healthy,
   MLflow smoke test passed, and an end-to-end `/analyze_pcg` request verified.
+- Phase 1: MLflow Model Registry (`cardio_pcg_classifier`) wired into
+  `train_benchmark.py`, anonymized MLflow REST telemetry added to
+  `audio_engine` and `agent-orchestrator`, `cardio_instructions.jsonl` expanded
+  to 108 records, `llm_finetuning/requirements.txt` pinned, `train_qlora.py`
+  adapted for 6 GB VRAM (`Qwen/Qwen2.5-1.5B-Instruct`), and optional `ollama`
+  Compose profile added.
+- Phase 7: `docs/ARCHITECTURE.md` created, stale `README.md` limitations
+  updated, and `LEARNING.md` trade-offs completed.
 - Phase 2: FastEmbed dense embeddings, parent retrieval, cross-encoder
   reranking, and `eval_rag.py` (Recall@3 = 1.000, MRR = 1.000).
 - Phase 3: `scripts/data/build_dataset.py` + `rebalance.py` + manifest-driven
@@ -456,16 +463,16 @@ curl.exe -X POST http://localhost:8000/analyze_pcg `
 
 ## 16. Deliverable checklist (mapped to the PDF)
 
-- [ ] `01_eda_data_wrangling.ipynb` — fusion, cleaning, rebalancing, visualizations
-- [ ] `audio_engine/` — 5 algorithms, MLflow, `cardio_model.onnx`
-- [ ] `llm_finetuning/` — JSONL dataset, QLoRA script, MLflow loss, GGUF export
-- [ ] Automated tests — audio, API, agents, coverage
-- [ ] `.github/workflows/mlops-ci-cd.yml` — tests + coverage + build
-- [ ] RAG module — chunking, embeddings, vector DB
-- [ ] Multi-agent module — LangGraph graph, prompts, Pydantic schemas
-- [ ] Docker architecture — 6 Dockerfiles + working Compose
-- [ ] API gateway — FastAPI `/analyze_pcg`
-- [ ] Technical report — benchmark, MLflow, coverage, RAG eval, architecture, memory/VRAM
+- [x] `01_eda_data_wrangling.ipynb` — fusion, cleaning, rebalancing, visualizations
+- [x] `audio_engine/` — 5 algorithms, MLflow, `cardio_model.onnx`
+- [x] `llm_finetuning/` — 108-record JSONL dataset, QLoRA script, MLflow loss/artifacts (GGUF export optional post-training)
+- [x] Automated tests — audio, API, agents, data scripts, coverage floors
+- [x] `.github/workflows/mlops-ci-cd.yml` — tests + coverage + Docker e2e build
+- [x] RAG module — chunking, FastEmbed dense embeddings, parent retrieval, reranking, Qdrant
+- [x] Multi-agent module — LangGraph graph, prompts, Pydantic schemas, guardrails
+- [x] Docker architecture — 6 Dockerfiles + working Compose (+ optional `ollama` profile)
+- [x] API gateway — FastAPI `/analyze_pcg` + `/analyze_pcg/stream` + dashboard
+- [ ] Technical report — benchmark plots, coverage/latency/memory/VRAM table (Phase 6)
 
 ---
 

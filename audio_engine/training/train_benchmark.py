@@ -3,13 +3,18 @@
 import argparse
 import json
 import logging
+import time
+import tracemalloc
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
 import mlflow
+import mlflow.onnx
 import numpy as np
+import onnx
 import torch
+from mlflow.exceptions import MlflowException
 from sklearn.metrics import (
     accuracy_score,
     f1_score,
@@ -47,6 +52,8 @@ class ModelResult:
     accuracy: float
     roc_auc: float
     model: Any
+    val_latency_ms: float = 0.0
+    peak_mem_mb: float = 0.0
 
 
 def _compute_metrics(
@@ -118,6 +125,83 @@ def _train_pytorch_model(
     return np.concatenate(val_probs, axis=0)
 
 
+def _measure_eval(fn: Any) -> tuple[Any, float, float]:
+    """Run fn() and return (result, elapsed_ms, peak_memory_mb)."""
+    tracemalloc.start()
+    t0 = time.perf_counter()
+    try:
+        res = fn()
+        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        _, peak_bytes = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    peak_mb = peak_bytes / (1024.0 * 1024.0)
+    if torch.cuda.is_available():
+        peak_mb = max(peak_mb, torch.cuda.max_memory_allocated() / (1024.0 * 1024.0))
+    return res, round(elapsed_ms, 2), round(peak_mb, 3)
+
+
+def write_benchmark_report(
+    results: list[ModelResult],
+    best: ModelResult,
+    output_dir: Path,
+) -> tuple[Path, Path]:
+    """Write JSON and Markdown 5-model comparison reports to output_dir."""
+    output_dir.mkdir(parents=True, exist_ok=True)
+    json_path = output_dir / "benchmark_report.json"
+    md_path = output_dir / "benchmark_report.md"
+
+    payload = {
+        "selected_model": best.name,
+        "models": [
+            {
+                "name": r.name,
+                "feature_type": r.feature_type,
+                "recall_pathological": round(r.recall_pathological, 4),
+                "precision_pathological": round(r.precision_pathological, 4),
+                "f1_pathological": round(r.f1_pathological, 4),
+                "accuracy": round(r.accuracy, 4),
+                "roc_auc": round(r.roc_auc, 4),
+                "val_latency_ms": round(r.val_latency_ms, 2),
+                "peak_mem_mb": round(r.peak_mem_mb, 3),
+            }
+            for r in results
+        ],
+    }
+    json_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
+    lines = [
+        "# CardioAgent-Ops 5-Model Audio Benchmark Report",
+        "",
+        f"Selected model (highest pathological Recall): **{best.name}**",
+        "",
+        "| Model | Features | Recall | Precision | F1 | Accuracy | ROC-AUC | Val Latency (ms) | Peak Mem (MB) |",
+        "|---|---|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    for r in results:
+        mark = " *" if r.name == best.name else ""
+        lines.append(
+            f"| {r.name}{mark} | {r.feature_type} | {r.recall_pathological:.4f} | "
+            f"{r.precision_pathological:.4f} | {r.f1_pathological:.4f} | {r.accuracy:.4f} | "
+            f"{r.roc_auc:.4f} | {r.val_latency_ms:.2f} | {r.peak_mem_mb:.3f} |"
+        )
+    md_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return json_path, md_path
+
+
+def _register_onnx_model(
+    model_path: Path,
+    registered_model_name: str,
+) -> None:
+    """Log the ONNX model as an MLflow model and register a version in the Model Registry."""
+    onnx_model = onnx.load(str(model_path))
+    mlflow.onnx.log_model(
+        onnx_model=onnx_model,
+        artifact_path="model",
+        registered_model_name=registered_model_name,
+    )
+
+
 def run_benchmark(
     splits: DatasetSplits,
     settings: Settings,
@@ -129,6 +213,7 @@ def run_benchmark(
     seed: int = 42,
     use_pretrained: bool = True,
     output_dir: Path | None = None,
+    registered_model_name: str | None = "cardio_pcg_classifier",
 ) -> tuple[ModelResult, list[ModelResult]]:
     """Train and compare all 5 algorithms under MLflow, exporting the highest-Recall ONNX model."""
     torch.manual_seed(seed)
@@ -159,8 +244,12 @@ def run_benchmark(
         for name, model in build_tabular_models(seed=seed).items():
             with mlflow.start_run(run_name=name, nested=True):
                 model.fit(splits.x_1d_train, splits.y_train)
-                probs = model.predict_proba(splits.x_1d_val)[:, 1]
+                probs, val_ms, peak_mb = _measure_eval(
+                    lambda m=model: m.predict_proba(splits.x_1d_val)[:, 1]
+                )
                 metrics = _compute_metrics(splits.y_val, probs, settings.decision_threshold)
+                metrics["val_latency_ms"] = val_ms
+                metrics["peak_mem_mb"] = peak_mb
                 mlflow.log_param("feature_type", "1d")
                 mlflow.log_metrics(metrics)
                 results.append(
@@ -175,17 +264,21 @@ def run_benchmark(
         # 3, 4 & 5: Deep models on 2D Mel spectrograms
         for name, model in build_deep_models(use_pretrained=use_pretrained).items():
             with mlflow.start_run(run_name=name, nested=True):
-                probs = _train_pytorch_model(
-                    model=model,
-                    x_train=splits.x_2d_train,
-                    y_train=splits.y_train,
-                    x_val=splits.x_2d_val,
-                    epochs=epochs,
-                    batch_size=batch_size,
-                    lr=lr,
-                    device=device,
+                probs, val_ms, peak_mb = _measure_eval(
+                    lambda m=model: _train_pytorch_model(
+                        model=m,
+                        x_train=splits.x_2d_train,
+                        y_train=splits.y_train,
+                        x_val=splits.x_2d_val,
+                        epochs=epochs,
+                        batch_size=batch_size,
+                        lr=lr,
+                        device=device,
+                    )
                 )
                 metrics = _compute_metrics(splits.y_val, probs, settings.decision_threshold)
+                metrics["val_latency_ms"] = val_ms
+                metrics["peak_mem_mb"] = peak_mb
                 mlflow.log_param("feature_type", "2d")
                 mlflow.log_param("epochs", epochs)
                 mlflow.log_metrics(metrics)
@@ -220,8 +313,17 @@ def run_benchmark(
 
         mlflow.log_param("selected_model", best.name)
         mlflow.log_metric("best_recall_pathological", best.recall_pathological)
+        report_json, report_md = write_benchmark_report(results, best, target_dir)
         mlflow.log_artifact(str(model_path))
         mlflow.log_artifact(str(meta_path))
+        mlflow.log_artifact(str(report_json))
+        mlflow.log_artifact(str(report_md))
+        if registered_model_name:
+            try:
+                _register_onnx_model(model_path, registered_model_name)
+                mlflow.log_param("registered_model_name", registered_model_name)
+            except (MlflowException, OSError, RuntimeError) as exc:
+                logger.warning("mlflow_model_registration_skipped error=%s", exc)
 
     return best, results
 
