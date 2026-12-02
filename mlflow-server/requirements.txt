@@ -1,0 +1,2 @@
+mlflow==2.22.5
+SQLAlchemy==1.4.54

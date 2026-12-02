@@ -1,0 +1,13 @@
+# Force LF line endings for all text files across platforms (Windows / Linux)
+* text=auto eol=lf
+
+# Explicitly mark binary files
+*.wav binary
+*.onnx binary
+*.pt binary
+*.ckpt binary
+*.gguf binary
+*.safetensors binary
+*.png binary
+*.jpg binary
+*.jpeg binary

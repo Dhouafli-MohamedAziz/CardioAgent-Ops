@@ -1,0 +1,8 @@
+fastapi==0.165.0
+librosa==1.0.1
+numpy==2.5.5
+onnxruntime==1.32.0
+pydantic==2.14.4
+python-multipart==0.0.34
+scipy==1.18.1
+uvicorn==0.55.0

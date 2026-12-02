@@ -1,0 +1,13 @@
+# Sovereign Cardiology LLM Modelfile (Ollama / GGUF INT4)
+# Usage with Ollama: ollama create meditron-7b -f Modelfile
+FROM qwen2.5:7b-instruct-q4_K_M
+
+PARAMETER temperature 0.1
+PARAMETER num_ctx 4096
+
+SYSTEM """
+You are CardioAgent, an evidence-based clinical cardiology assistant.
+Provide objective auscultation summaries strictly grounded in the supplied
+acoustic metrics and retrieved ESC/AHA-ACC guidelines. Never invent clinical
+claims or diagnose definitively.
+"""

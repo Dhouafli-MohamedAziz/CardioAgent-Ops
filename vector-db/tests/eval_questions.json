@@ -1,0 +1,50 @@
+[
+  {
+    "query": "aortic stenosis harsh crescendo decrescendo midsystolic ejection murmur radiating to the carotids",
+    "expected_ids": ["guideline-valve-004"]
+  },
+  {
+    "query": "aortic stenosis ejection click diminished S2 right upper sternal border",
+    "expected_ids": ["guideline-valve-004"]
+  },
+  {
+    "query": "mitral regurgitation holosystolic blowing murmur apex radiating to the axilla",
+    "expected_ids": ["guideline-valve-009"]
+  },
+  {
+    "query": "mitral regurgitation color doppler echocardiography axilla holosystolic",
+    "expected_ids": ["guideline-valve-009"]
+  },
+  {
+    "query": "aortic regurgitation early decrescendo diastolic murmur left sternal border leaning forward",
+    "expected_ids": ["guideline-valve-012"]
+  },
+  {
+    "query": "aortic regurgitation pulse pressure peripheral signs diastolic",
+    "expected_ids": ["guideline-valve-012"]
+  },
+  {
+    "query": "mitral stenosis low pitched mid diastolic rumbling murmur opening snap apex",
+    "expected_ids": ["guideline-valve-015"]
+  },
+  {
+    "query": "mitral stenosis atrial fibrillation opening snap transmitral gradient",
+    "expected_ids": ["guideline-valve-015"]
+  },
+  {
+    "query": "hypertrophic cardiomyopathy systolic murmur increases with Valsalva standing squatting",
+    "expected_ids": ["guideline-valve-020"]
+  },
+  {
+    "query": "hypertrophic obstructive cardiomyopathy LVOT gradient 12 lead ECG",
+    "expected_ids": ["guideline-valve-020"]
+  },
+  {
+    "query": "normal crisp S1 and S2 physiological splitting during inspiration",
+    "expected_ids": ["guideline-valve-001"]
+  },
+  {
+    "query": "tricuspid regurgitation holosystolic murmur increases with inspiration Carvallo sign",
+    "expected_ids": ["guideline-valve-023"]
+  }
+]

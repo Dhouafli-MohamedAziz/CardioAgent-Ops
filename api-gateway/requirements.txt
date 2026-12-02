@@ -1,8 +1,5 @@
-fastapi
-uvicorn[standard]
-python-multipart
-
 fastapi==0.142.3
+httpx==0.29.0
 pydantic==2.13.5
 python-multipart==0.0.32
 uvicorn==0.54.0

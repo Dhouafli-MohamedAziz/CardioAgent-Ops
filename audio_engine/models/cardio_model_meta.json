@@ -1,0 +1,9 @@
+{
+  "name": "svm_rbf",
+  "version": "0.1.0",
+  "feature_type": "1d",
+  "threshold": 0.5,
+  "recall_pathological": 0.9041322314049587,
+  "f1_pathological": 0.882258064516129,
+  "roc_auc": 0.9132800214139927
+}

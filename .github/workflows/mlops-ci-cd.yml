@@ -1,0 +1,112 @@
+name: CardioAgent-Ops MLOps CI/CD
+
+on:
+  push:
+    branches: ["main", "master"]
+  pull_request:
+    branches: ["main", "master"]
+
+jobs:
+  test-and-lint:
+    name: Test & Lint (${{ matrix.service }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: api-gateway
+            python-version: "3.11"
+            req-files: "-r requirements-dev.txt"
+            cov-target: "app"
+          - service: audio_engine
+            python-version: "3.13"
+            req-files: "-r requirements-dev.txt -r requirements-train.txt"
+            cov-target: "app --cov=training"
+          - service: vector-db
+            python-version: "3.13"
+            req-files: "-r requirements-dev.txt"
+            cov-target: "app"
+          - service: llm-server
+            python-version: "3.11"
+            req-files: "-r requirements-dev.txt"
+            cov-target: "app"
+          - service: agent-orchestrator
+            python-version: "3.11"
+            req-files: "-r requirements-dev.txt"
+            cov-target: "app"
+
+    defaults:
+      run:
+        working-directory: ${{ matrix.service }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: "pip"
+          cache-dependency-path: "${{ matrix.service }}/requirements*.txt"
+
+      - name: Install system audio libraries (audio_engine)
+        if: matrix.service == 'audio_engine'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libsndfile1
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install ${{ matrix.req-files }}
+
+      - name: Lint with Ruff
+        run: ruff check .
+
+      - name: Run Pytest with coverage
+        run: pytest -v --cov=${{ matrix.cov-target }} --cov-report=term-missing --cov-report=xml
+
+      - name: Upload coverage artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-${{ matrix.service }}
+          path: ${{ matrix.service }}/coverage.xml
+
+  data-scripts:
+    name: Data Engineering Scripts
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install numpy==2.5.5 pytest==9.2.0 pytest-cov==7.1.0 ruff==0.17.6
+
+      - name: Lint scripts
+        run: ruff check scripts
+
+      - name: Test data engineering scripts
+        run: pytest -v scripts/data/tests --cov=scripts --cov-report=term-missing
+
+  docker-build:
+    name: Docker Compose Config & Build
+    runs-on: ubuntu-latest
+    needs: [test-and-lint, data-scripts]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate docker-compose.yml
+        run: docker compose config --quiet
+
+      - name: Build all 6 microservice images
+        run: docker compose build

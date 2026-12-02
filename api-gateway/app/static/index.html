@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CardioAgent-Ops — PCG Clinical Analysis</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="pulse-dot" aria-hidden="true"></span>
+      <div>
+        <h1>CardioAgent-Ops</h1>
+        <p class="subtitle">Multi-Agent Cardio-Acoustic Decision Support</p>
+      </div>
+    </div>
+    <div id="health-badge" class="badge badge-neutral">Checking gateway...</div>
+  </header>
+
+  <main class="container">
+    <section class="card upload-card">
+      <h2>1. Upload Phonocardiogram (.wav)</h2>
+      <form id="pcg-form">
+        <label id="dropzone" class="dropzone" for="wav-input">
+          <input id="wav-input" type="file" accept=".wav,audio/wav" required />
+          <span id="file-label" class="dropzone-title">Drop a 16-bit PCM .wav file here or click to browse</span>
+          <span class="dropzone-hint">Resampled to 2000 Hz • 2.0s sliding windows • Privacy-safe SHA-256 logging</span>
+        </label>
+
+        <audio id="audio-preview" class="audio-preview hidden" controls></audio>
+
+        <div class="form-grid">
+          <div class="field">
+            <label for="prompt-input">Clinician Note (Optional)</label>
+            <input id="prompt-input" type="text" maxlength="1000" placeholder="e.g. Patient reports exertional dyspnea, systolic murmur" />
+          </div>
+          <div class="field">
+            <label for="api-key-input">API Key (Optional)</label>
+            <input id="api-key-input" type="password" placeholder="X-API-Key if enabled" />
+          </div>
+          <div class="field">
+            <label for="session-input">Session ID (UUIDv4, Optional)</label>
+            <div class="inline-group">
+              <input id="session-input" type="text" placeholder="Auto-generated if empty" />
+              <button type="button" id="gen-uuid-btn" class="btn btn-secondary">UUID</button>
+            </div>
+          </div>
+          <div class="field">
+            <label for="hash-input">Patient SHA-256 Hash (Optional)</label>
+            <input id="hash-input" type="text" maxlength="64" placeholder="64-hex anonymized identifier" />
+          </div>
+        </div>
+
+        <div class="actions">
+          <button type="submit" id="analyze-btn" class="btn btn-primary">Analyze PCG (JSON)</button>
+          <button type="button" id="stream-btn" class="btn btn-accent">Stream Pipeline (SSE)</button>
+        </div>
+      </form>
+
+      <div id="stage-bar" class="stage-bar hidden">
+        <div class="stage" data-stage="audio_agent">1. AudioAgent (ONNX)</div>
+        <div class="stage" data-stage="knowledge_rag_agent">2. KnowledgeRAG (Qdrant)</div>
+        <div class="stage" data-stage="reasoning_llm_agent">3. ReasoningLLM</div>
+      </div>
+
+      <div id="error-box" class="error-box hidden" role="alert"></div>
+    </section>
+
+    <section id="results-section" class="results-grid hidden">
+      <article class="card">
+        <div class="card-header">
+          <h2>2. Acoustic Classification</h2>
+          <span id="label-pill" class="badge">--</span>
+        </div>
+        <div class="metric-row">
+          <div>
+            <span class="metric-label">Pathological Probability</span>
+            <strong id="prob-value" class="metric-big">--</strong>
+          </div>
+          <div>
+            <span class="metric-label">Duration</span>
+            <strong id="duration-value" class="metric-big">--</strong>
+          </div>
+          <div>
+            <span class="metric-label">Windows</span>
+            <strong id="windows-value" class="metric-big">--</strong>
+          </div>
+        </div>
+        <div class="progress-track">
+          <div id="prob-bar" class="progress-fill"></div>
+        </div>
+        <h3>Window Probabilities</h3>
+        <div id="window-bars" class="window-bars"></div>
+        <p id="signal-meta" class="meta-line"></p>
+        <p id="model-meta" class="meta-line"></p>
+      </article>
+
+      <article class="card">
+        <div class="card-header">
+          <h2>3. Clinical Assessment</h2>
+          <span id="urgency-pill" class="badge">--</span>
+        </div>
+        <p id="assessment-summary" class="summary-text"></p>
+        <h3>Recommended Actions</h3>
+        <ul id="actions-list" class="actions-list"></ul>
+        <h3>Pipeline Latency</h3>
+        <p id="telemetry-line" class="meta-line"></p>
+      </article>
+
+      <article class="card full-width">
+        <h2>4. Retrieved Clinical Evidence (ESC / AHA-ACC RAG)</h2>
+        <div id="evidence-list" class="evidence-list"></div>
+      </article>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

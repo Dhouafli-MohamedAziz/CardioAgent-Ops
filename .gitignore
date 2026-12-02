@@ -1,11 +1,58 @@
-data/
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+env.bak/
+venv.bak/
+
+# Testing and coverage
+.pytest_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+*.cover
+.hypothesis/
+
+# MLflow tracking and artifacts
 mlruns/
 mlartifacts/
-*.onnx
-*.gguf
+mlflow-server/tests/.last_run_id
+
+# Data and dataset caches
+data/
+audio_engine/data/
+
+# Model checkpoints, weights, and large artifacts
+*.ckpt
 *.pt
+*.gguf
 *.safetensors
+
+# Deliverables exception (per CLAUDE.md: cardio_model.onnx & cardio_model_meta.json are committed deliverables)
+*.onnx
+!cardio_model.onnx
+!cardio_model_meta.json
+
+# Environment variables and secrets
 .env
-__pycache__/
-.venv/
+.env.*
+!.env.example
+
+# Audio files (ignored everywhere EXCEPT api-gateway/wav_samples)
+*.wav
+!api-gateway/wav_samples/
+!api-gateway/wav_samples/**
+
+# Notebook checkpoints
 .ipynb_checkpoints/
+
+# Operating system artifacts
+.DS_Store
+Thumbs.db
