@@ -164,6 +164,47 @@ async def test_predict_2d_onnx_success_and_privacy(
 
 
 @pytest.mark.anyio
+async def test_predict_with_telemetry_enabled_returns_200(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    model_path = tmp_path / "cardio_model.onnx"
+    meta_path = tmp_path / "cardio_model_meta.json"
+    _build_tiny_2d_onnx(model_path, bias=2.0)
+    meta_path.write_text(
+        json.dumps(
+            {
+                "name": "cardio_pcg_classifier",
+                "version": "1.0.0",
+                "feature_type": "2d",
+                "threshold": 0.5,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(
+        "app.main.log_prediction_telemetry",
+        lambda *args, **kwargs: None,
+    )
+
+    settings = Settings(
+        model_dir=tmp_path,
+        mlflow_telemetry_enabled=True,
+        mlflow_tracking_uri="http://mlflow-test:5000",
+    )
+    wav_bytes = make_synthetic_wav(duration_s=4.0, sample_rate=4000, channels=2)
+
+    async with _async_client(settings) as client:
+        resp = await client.post(
+            "/predict",
+            files={"file": ("sample.wav", wav_bytes, "audio/wav")},
+        )
+
+    assert resp.status_code == 200
+    assert resp.json()["signal_quality"]["clipped_ratio"] >= 0.0
+
+
+@pytest.mark.anyio
 async def test_predict_1d_onnx_normal(tmp_path: Path) -> None:
     model_path = tmp_path / "cardio_model.onnx"
     meta_path = tmp_path / "cardio_model_meta.json"

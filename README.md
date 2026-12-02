@@ -261,7 +261,7 @@ cd llm_finetuning && python -m pytest -q
 python -m pytest -q scripts/data/tests
 ```
 
-Current result: **67 passed** (api 16, orchestrator 11, audio 17, llm 5, vector 9, finetuning 1, data scripts 8).
+Current result: **68 passed** (api 16, orchestrator 11, audio 18, llm 5, vector 9, finetuning 1, data scripts 8).
 
 CI enforces coverage floors: api-gateway 85%, agent-orchestrator 85%, audio_engine 85%, llm-server 85%, vector-db 80%, llm_finetuning 40%, and data scripts 70%.
 

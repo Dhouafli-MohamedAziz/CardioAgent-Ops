@@ -304,7 +304,7 @@ Goal: complete the PDF's "Guardrails & Industrialisation" requirement.
 ### Acceptance (met)
 - [x] New guardrail tests exist for output refusal, PII redaction, and injected retrieved text.
 - [x] No raw PII or audio appears in logs (verified live for an email-bearing prompt).
-- [x] All tests pass offline: api-gateway 16, agent-orchestrator 11, full suite 67.
+- [x] All tests pass offline: api-gateway 16, agent-orchestrator 11, full suite 68.
 - [x] Citations are validated against retrieved evidence and required when evidence exists.
 
 ---

@@ -117,7 +117,7 @@ def create_app(
                     threshold=loaded_classifier.threshold,
                     n_windows=len(pre.windows),
                     rms=pre.signal_quality.rms,
-                    clipping_ratio=pre.signal_quality.clipping_ratio,
+                    clipping_ratio=pre.signal_quality.clipped_ratio,
                     duration_s=pre.duration_s,
                     inference_latency_ms=latency_ms,
                     model_name=model_info.name,
