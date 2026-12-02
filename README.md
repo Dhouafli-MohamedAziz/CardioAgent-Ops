@@ -249,7 +249,7 @@ Measured on the 12-question set in `vector-db/tests/eval_questions.json`:
 
 ## Testing
 
-Each service ships offline tests using synthetic audio and mocked downstreams.
+Each service ships offline tests using synthetic audio and mocked downstreams. Run them with `python -m pytest` (not bare `pytest`) so the service directory is on `sys.path` and `app` imports resolve.
 
 ```bash
 cd api-gateway && .venv/Scripts/python -m pytest -q
@@ -261,7 +261,7 @@ cd llm_finetuning && python -m pytest -q
 python -m pytest -q scripts/data/tests
 ```
 
-Current result: **62 passed** (api 16, orchestrator 8, audio 15, llm 5, vector 9, finetuning 1, data scripts 8).
+Current result: **67 passed** (api 16, orchestrator 11, audio 17, llm 5, vector 9, finetuning 1, data scripts 8).
 
 CI enforces coverage floors: api-gateway 85%, agent-orchestrator 85%, audio_engine 85%, llm-server 85%, vector-db 80%, llm_finetuning 40%, and data scripts 70%.
 

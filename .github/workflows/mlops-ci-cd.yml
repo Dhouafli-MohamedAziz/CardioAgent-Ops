@@ -45,7 +45,7 @@ jobs:
           - service: agent-orchestrator
             python-version: "3.11"
             req-files: "-r requirements-dev.txt"
-            cov-target: "app"
+            cov-target: "app --cov=eval_safety"
             cov-fail-under: "85"
 
     defaults:
@@ -77,7 +77,7 @@ jobs:
 
       - name: Run Pytest with coverage
         run: >
-          pytest -v --cov=${{ matrix.cov-target }}
+          python -m pytest -v --cov=${{ matrix.cov-target }}
           --cov-report=term-missing
           --cov-fail-under=${{ matrix.cov-fail-under }}
           --cov-report=xml
@@ -113,12 +113,15 @@ jobs:
           python -m pip install --upgrade pip
           pip install pytest==9.2.0 pytest-cov==7.1.0 ruff==0.17.6
 
+      - name: Verify instruction dataset is committed
+        run: test -f data/cardio_instructions.jsonl
+
       - name: Lint fine-tuning code
         run: ruff check .
 
       - name: Test fine-tuning dataset and prompt formatter
         run: >
-          pytest -v --cov=train_qlora
+          python -m pytest -v --cov=train_qlora
           --cov-report=term-missing
           --cov-fail-under=40
           --cov-report=xml
@@ -149,12 +152,15 @@ jobs:
           python -m pip install --upgrade pip
           pip install numpy==2.5.5 pytest==9.2.0 pytest-cov==7.1.0 ruff==0.17.6
 
+      - name: Verify data engineering tests are committed
+        run: test -f scripts/data/tests/test_build_dataset.py
+
       - name: Lint scripts
         run: ruff check scripts
 
       - name: Test data engineering scripts
         run: >
-          pytest -v scripts/data/tests --cov=scripts
+          python -m pytest -v scripts/data/tests --cov=scripts
           --cov-report=term-missing
           --cov-fail-under=70
           --cov-report=xml
