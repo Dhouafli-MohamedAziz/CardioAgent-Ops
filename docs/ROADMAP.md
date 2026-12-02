@@ -20,6 +20,11 @@ RAG are implemented. Phases 1, 3-6 remain.
   sanitization (definitive-diagnosis refusal, length cap, citations), and
   offline tests. Live checks: PII/injection prompts return 422, normal requests
   return evidence citations, no PII in logs.
+- Phase 5: CI covers all runnable services, per-service coverage floors
+  (api 85, orchestrator 85, audio 85, llm 85, vector 80, finetuning 40,
+  data scripts 70), and a docker-e2e job that builds with GHA layer cache,
+  waits for all health checks, runs the MLflow smoke test, and calls
+  `/analyze_pcg`. Python 3.11/3.13 split documented.
 
 ---
 
@@ -318,10 +323,12 @@ Goal: make the pipeline match the PDF's "test + coverage + build".
 4. Add image build caching and (optionally) push to GHCR.
 5. Align Python versions: either standardize on 3.11 everywhere or document 3.13 for audio/vector. Update `CLAUDE.md` to match the Dockerfiles.
 
-### Acceptance
-- CI runs lint + tests + coverage for all runnable services.
-- CI builds and smoke-tests the stack.
-- Coverage floor fails the build when regressed.
+### Acceptance (met)
+- [x] CI runs lint + tests + coverage for all runnable services (5-service matrix + llm_finetuning + data scripts).
+- [x] CI builds and smoke-tests the stack (GHA layer cache, health waits, MLflow smoke test, `/analyze_pcg`).
+- [x] Coverage floors fail the build when regressed (85/85/85/85/80/40/70).
+- [x] `mlflow-server` is exercised by the docker-e2e smoke test.
+- [x] Python 3.11/3.13 split is documented in README and CLAUDE.md.
 
 ---
 

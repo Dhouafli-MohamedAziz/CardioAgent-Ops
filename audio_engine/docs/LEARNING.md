@@ -1,5 +1,12 @@
 # Audio Engine Design Decisions & Engineering Log
 
+## 2026-12-02 — CI/CD/CT Trade-offs
+- **Per-Service Coverage Floors:** floors are calibrated to the measured baseline (85% for gateway/orchestrator/audio/LLM, 80% for vector-db, 40% for fine-tuning, 70% for data scripts) rather than a single 80% target. The fine-tuning floor is lower because the QLoRA training path requires a GPU and heavy dependencies that CI intentionally does not execute.
+- **GitHub Actions Layer Cache:** each service build uses `type=gha` with a per-service scope, so the vector-db (FastEmbed) and MLflow images benefit from cached layers on later runs; the first run is slower.
+- **End-to-End in the Same Compose Stack:** the e2e job builds the real images, starts the real network, waits for every health check, runs the MLflow smoke test inside the MLflow container, and calls `/analyze_pcg`. This avoids a separate mock stack and catches wiring regressions.
+- **Python 3.11/3.13 Split:** API, orchestrator, LLM, and MLflow use 3.11; audio_engine and vector-db use 3.13 for their pinned ONNX/torch wheels. CI mirrors the Dockerfiles instead of forcing one interpreter everywhere.
+- **CI Data Is Synthetic/Small:** unit tests use generated waveforms and a tiny manifest; the real dataset stays out of git and is only used for local training/reporting.
+
 ## 2026-12-02 — Security Guardrail Trade-offs
 - **Reject Obvious PII at the Gateway:** emails, phone numbers, dates of birth, and long identifiers are rejected before any downstream call, so raw PII never reaches the orchestrator or LLM. `redact_pii()` remains available for any future log field that must include free text.
 - **Untrusted Retrieved Content:** guideline excerpts are scanned for injection patterns, suspicious hits are dropped, and accepted text is HTML-escaped and wrapped in `<retrieved_evidence>` tags. This prevents a compromised PDF from turning into instructions.

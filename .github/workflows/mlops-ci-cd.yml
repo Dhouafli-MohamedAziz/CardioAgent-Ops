@@ -6,10 +6,18 @@ on:
   pull_request:
     branches: ["main", "master"]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test-and-lint:
     name: Test & Lint (${{ matrix.service }})
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -18,22 +26,27 @@ jobs:
             python-version: "3.11"
             req-files: "-r requirements-dev.txt"
             cov-target: "app"
+            cov-fail-under: "85"
           - service: audio_engine
             python-version: "3.13"
             req-files: "-r requirements-dev.txt -r requirements-train.txt"
             cov-target: "app --cov=training"
+            cov-fail-under: "85"
           - service: vector-db
             python-version: "3.13"
             req-files: "-r requirements-dev.txt"
             cov-target: "app"
+            cov-fail-under: "80"
           - service: llm-server
             python-version: "3.11"
             req-files: "-r requirements-dev.txt"
             cov-target: "app"
+            cov-fail-under: "85"
           - service: agent-orchestrator
             python-version: "3.11"
             req-files: "-r requirements-dev.txt"
             cov-target: "app"
+            cov-fail-under: "85"
 
     defaults:
       run:
@@ -63,7 +76,11 @@ jobs:
         run: ruff check .
 
       - name: Run Pytest with coverage
-        run: pytest -v --cov=${{ matrix.cov-target }} --cov-report=term-missing --cov-report=xml
+        run: >
+          pytest -v --cov=${{ matrix.cov-target }}
+          --cov-report=term-missing
+          --cov-fail-under=${{ matrix.cov-fail-under }}
+          --cov-report=xml
 
       - name: Upload coverage artifact
         if: always()
@@ -72,9 +89,51 @@ jobs:
           name: coverage-${{ matrix.service }}
           path: ${{ matrix.service }}/coverage.xml
 
+  llm-finetuning:
+    name: LLM Fine-Tuning Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: llm_finetuning
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: "pip"
+          cache-dependency-path: "llm_finetuning/requirements.txt"
+
+      - name: Install test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pytest==9.2.0 pytest-cov==7.1.0 ruff==0.17.6
+
+      - name: Lint fine-tuning code
+        run: ruff check .
+
+      - name: Test fine-tuning dataset and prompt formatter
+        run: >
+          pytest -v --cov=train_qlora
+          --cov-report=term-missing
+          --cov-fail-under=40
+          --cov-report=xml
+
+      - name: Upload coverage artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-llm-finetuning
+          path: llm_finetuning/coverage.xml
+
   data-scripts:
     name: Data Engineering Scripts
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     steps:
       - name: Checkout repository
@@ -94,19 +153,113 @@ jobs:
         run: ruff check scripts
 
       - name: Test data engineering scripts
-        run: pytest -v scripts/data/tests --cov=scripts --cov-report=term-missing
+        run: >
+          pytest -v scripts/data/tests --cov=scripts
+          --cov-report=term-missing
+          --cov-fail-under=70
+          --cov-report=xml
 
-  docker-build:
-    name: Docker Compose Config & Build
+      - name: Upload coverage artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-data-scripts
+          path: coverage.xml
+
+  # mlflow-server has no pytest suite; its smoke test runs in docker-e2e below.
+  docker-e2e:
+    name: Docker Build & End-to-End Smoke
     runs-on: ubuntu-latest
-    needs: [test-and-lint, data-scripts]
+    timeout-minutes: 60
+    needs: [test-and-lint, llm-finetuning, data-scripts]
+    env:
+      COMPOSE_PROJECT_NAME: cardioagent-ops
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
       - name: Validate docker-compose.yml
         run: docker compose config --quiet
 
-      - name: Build all 6 microservice images
-        run: docker compose build
+      - name: Build all 6 images with GitHub Actions layer cache
+        run: |
+          set -euo pipefail
+          services=(
+            "api-gateway:./api-gateway"
+            "agent-orchestrator:./agent-orchestrator"
+            "audio-engine:./audio_engine"
+            "llm-server:./llm-server"
+            "vector-db:./vector-db"
+            "mlflow-server:./mlflow-server"
+          )
+          for spec in "${services[@]}"; do
+            service="${spec%%:*}"
+            context="${spec#*:}"
+            echo "::group::Build ${service}"
+            docker buildx build \
+              --load \
+              --tag "cardioagent-ops-${service}:latest" \
+              --cache-from "type=gha,scope=${service}" \
+              --cache-to "type=gha,mode=max,scope=${service}" \
+              "${context}"
+            echo "::endgroup::"
+          done
+
+      - name: Start the stack without rebuilding
+        run: docker compose up -d --no-build
+
+      - name: Wait for all service health checks
+        run: |
+          set -euo pipefail
+          wait_for() {
+            local url="$1"
+            for attempt in $(seq 1 180); do
+              if curl -fsS "$url" >/dev/null 2>&1; then
+                echo "ready: $url"
+                return 0
+              fi
+              sleep 5
+            done
+            echo "timeout: $url"
+            return 1
+          }
+          wait_for http://localhost:5000/health
+          wait_for http://localhost:8002/health
+          wait_for http://localhost:6333/health
+          wait_for http://localhost:11434/health
+          wait_for http://localhost:8001/health
+          wait_for http://localhost:8000/health
+
+      - name: MLflow end-to-end smoke test (inside the container)
+        run: |
+          docker cp mlflow-server/tests/smoke_test.py mlflow-server:/tmp/smoke_test.py
+          docker exec -e PYTHONIOENCODING=utf-8 mlflow-server \
+            python /tmp/smoke_test.py --uri http://localhost:5000
+
+      - name: End-to-end /analyze_pcg smoke test
+        run: |
+          set -euo pipefail
+          response=$(curl -fsS -X POST "http://localhost:8000/analyze_pcg" \
+            -F "file=@api-gateway/wav_samples/file_example_WAV_1MG.wav;type=audio/wav" \
+            -F "prompt=Patient reports exertional dyspnea and a systolic murmur")
+          echo "$response"
+          echo "$response" | python -c "import json,sys; data=json.load(sys.stdin); assert data['status']=='completed'; assert data['audio_analysis']['label'] in {'normal','pathological'}; assert data['clinical_assessment']['citations']; print('e2e /analyze_pcg ok')"
+
+      - name: Dump compose state on failure
+        if: failure()
+        run: |
+          docker compose ps
+          docker compose logs --tail=200
+
+      - name: Tear down the stack
+        if: always()
+        run: docker compose down -v

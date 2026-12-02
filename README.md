@@ -51,6 +51,10 @@ All six microservices communicate over an internal Docker bridge network named `
 
 ---
 
+### Runtime versions
+
+Docker images use **Python 3.11** for `api-gateway`, `agent-orchestrator`, `llm-server`, and `mlflow-server`, and **Python 3.13** for `audio_engine` and `vector-db`. GitHub Actions mirrors these versions.
+
 ## Quick start
 
 ```bash
@@ -259,6 +263,8 @@ python -m pytest -q scripts/data/tests
 
 Current result: **62 passed** (api 16, orchestrator 8, audio 15, llm 5, vector 9, finetuning 1, data scripts 8).
 
+CI enforces coverage floors: api-gateway 85%, agent-orchestrator 85%, audio_engine 85%, llm-server 85%, vector-db 80%, llm_finetuning 40%, and data scripts 70%.
+
 Lint:
 
 ```bash
@@ -274,7 +280,7 @@ python mlflow-server/tests/smoke_test.py --uri http://localhost:5000
 
 Verified: parameter, metric, and artifact-proxy persistence all pass.
 
-CI (`.github/workflows/mlops-ci-cd.yml`) runs Ruff, Pytest with coverage per service, the data-engineering script tests, and a Docker Compose build.
+CI (`.github/workflows/mlops-ci-cd.yml`) runs Ruff and Pytest with coverage per service, the LLM fine-tuning tests, the data-engineering script tests, and a Docker end-to-end job. The end-to-end job builds all 6 images with GitHub Actions layer caching, starts the stack, waits for every health check, runs the MLflow smoke test inside the container, and calls `/analyze_pcg`.
 
 ---
 
