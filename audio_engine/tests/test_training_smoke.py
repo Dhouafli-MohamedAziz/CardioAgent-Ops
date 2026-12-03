@@ -9,10 +9,11 @@ import numpy as np
 import onnxruntime as ort
 import pytest
 import torch
+from mlflow.tracking import MlflowClient
+
 from app.config import Settings
 from app.inference import OnnxAudioClassifier
 from app.preprocessing import preprocess_wav_bytes
-from mlflow.tracking import MlflowClient
 from tests.test_audio import make_synthetic_wav
 from training.dataset import build_dataset_splits
 from training.models import TransformerCNNHybrid, export_model_to_onnx

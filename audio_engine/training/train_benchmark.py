@@ -16,7 +16,6 @@ import mlflow.onnx
 import numpy as np
 import onnx
 import torch
-from app.config import Settings, get_settings
 from mlflow.exceptions import MlflowException
 from sklearn.metrics import (
     accuracy_score,
@@ -33,6 +32,7 @@ from sklearn.metrics import (
 from torch import nn
 from torch.utils.data import DataLoader, TensorDataset
 
+from app.config import Settings, get_settings
 from training.dataset import (
     DatasetSplits,
     build_dataset_splits,

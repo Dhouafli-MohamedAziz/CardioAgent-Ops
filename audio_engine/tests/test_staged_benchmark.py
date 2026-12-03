@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 import numpy as np
+
 from training.dataset import DatasetSplits
 from training.staged_benchmark import (
     MODEL_NAMES,

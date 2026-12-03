@@ -6,11 +6,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+from sklearn.model_selection import train_test_split
+
 from app.config import Settings
 from app.errors import AudioEngineError
 from app.features import extract_batch_1d_features, extract_batch_mel_spectrograms
 from app.preprocessing import preprocess_wav_bytes
-from sklearn.model_selection import train_test_split
 
 logger = logging.getLogger("audio_engine.training")
 

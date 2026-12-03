@@ -13,10 +13,10 @@ import joblib
 import mlflow
 import numpy as np
 import torch
-from app.config import get_settings
 from mlflow.exceptions import MlflowException
 from torch import nn
 
+from app.config import get_settings
 from training.dataset import DatasetSplits, build_dataset_splits_from_manifest
 from training.models import (
     CustomCNN2D,
