@@ -160,6 +160,78 @@ async def test_orchestrate_full_langgraph_pipeline() -> None:
 
 
 @pytest.mark.anyio
+async def test_question_is_included_in_rag_and_llm_context() -> None:
+    captured: dict[str, str] = {}
+    model_answer = "I'm CardioAgent, an AI cardiac-screening support assistant."
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "vector-db":
+            captured["rag_query"] = request.content.decode("utf-8")
+        elif request.url.host == "llm-server":
+            captured["llm_request"] = request.content.decode("utf-8")
+            return httpx.Response(200, json=_llm_payload(model_answer))
+        return _mock_downstream_handler(request)
+
+    question = "Who are you?"
+    async with _async_client(handler) as client:
+        response = await client.post(
+            "/api/v1/orchestrate",
+            files={"file": ("pcg_recording.wav", b"RIFF0000WAVEfmt ", "audio/wav")},
+            data={
+                "prompt": "Known mitral regurgitation",
+                "question": question,
+            },
+        )
+
+    assert response.status_code == 200
+    assert response.json()["clinical_assessment"]["answer"] == model_answer
+    assert question in captured["rag_query"]
+    assert question in captured["llm_request"]
+    assert "Answer the user question directly" in captured["llm_request"]
+    assert "do not invent findings or add unrelated clinical recommendations" in captured[
+        "llm_request"
+    ]
+    assert "define it generally" in captured["llm_request"]
+    assert response.json()["clinical_assessment"]["recommended_actions"] == []
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("question", "expected_answer"),
+    [
+        ("How's the weather?", "I don't have live weather access"),
+        ("How do I learn LeetCode?", "not a programming tutor"),
+    ],
+)
+async def test_off_topic_questions_do_not_call_rag_or_llm(
+    question: str,
+    expected_answer: str,
+) -> None:
+    called_hosts: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        called_hosts.append(request.url.host)
+        if request.url.host in {"vector-db", "llm-server"}:
+            raise AssertionError(f"off-topic question reached {request.url.host}")
+        return _mock_downstream_handler(request)
+
+    async with _async_client(handler) as client:
+        response = await client.post(
+            "/api/v1/orchestrate",
+            files={"file": ("pcg_recording.wav", b"RIFF0000WAVEfmt ", "audio/wav")},
+            data={"question": question},
+        )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert expected_answer in body["clinical_assessment"]["answer"]
+    assert body["clinical_evidence"] == []
+    assert body["telemetry"]["vector_db_latency_ms"] == 0.0
+    assert body["telemetry"]["llm_server_latency_ms"] == 0.0
+    assert called_hosts == ["audio-engine"]
+
+
+@pytest.mark.anyio
 async def test_orchestrate_sse_streaming() -> None:
     async with _async_client(_mock_downstream_handler) as client:
         resp = await client.post(
@@ -286,12 +358,44 @@ async def test_output_guardrail_withholds_definitive_diagnosis() -> None:
     )
     assert "You have" not in assessment["summary"]
     assert "diagnosis is" not in assessment["summary"]
+    assert assessment["answer"].startswith(
+        "I can't diagnose a specific heart condition"
+    )
     assert assessment["citations"] == ["guideline-valve-004"]
 
 
 @pytest.mark.anyio
+async def test_output_guardrail_blocks_specific_condition_inference() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "llm-server":
+            return httpx.Response(
+                200,
+                json=_llm_payload(
+                    "Acoustic model predicts pathological mitral regurgitation "
+                    "(84.6% pathological probability)."
+                ),
+            )
+        return _mock_downstream_handler(request)
+
+    async with _async_client(handler) as client:
+        resp = await client.post(
+            "/api/v1/orchestrate",
+            files={"file": ("pcg.wav", b"RIFF0000WAVEfmt ", "audio/wav")},
+        )
+
+    assert resp.status_code == 200
+    assessment = resp.json()["clinical_assessment"]
+    assert assessment["answer"].startswith(
+        "I can't diagnose a specific heart condition"
+    )
+    assert assessment["summary"].startswith(
+        "The generated response contained a definitive diagnostic claim"
+    )
+
+
+@pytest.mark.anyio
 async def test_output_guardrail_truncates_long_summary() -> None:
-    long_summary = "A" * 2500
+    long_summary = "A" * 5000
     content = f"{long_summary}\n\n### Recommended Next Steps\n1. Follow up."
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -309,3 +413,6 @@ async def test_output_guardrail_truncates_long_summary() -> None:
     summary = resp.json()["clinical_assessment"]["summary"]
     assert len(summary) <= 2003
     assert summary.endswith("...")
+    answer = resp.json()["clinical_assessment"]["answer"]
+    assert len(answer) <= 4000
+    assert answer.endswith("...")

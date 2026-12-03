@@ -2,6 +2,7 @@
 
 import os
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic import BaseModel, Field
 
@@ -25,7 +26,7 @@ class Settings(BaseModel):
         default_factory=lambda: os.getenv("ORCHESTRATOR_URL", "http://agent-orchestrator:8001").rstrip("/")
     )
     request_timeout_s: float = Field(
-        default_factory=lambda: float(os.getenv("REQUEST_TIMEOUT_S", "30.0")),
+        default_factory=lambda: float(os.getenv("REQUEST_TIMEOUT_S", "60.0")),
         gt=0.0,
     )
 
@@ -53,6 +54,14 @@ class Settings(BaseModel):
 
     api_key: str = Field(default_factory=lambda: os.getenv("API_KEY", ""))
     enable_streaming: bool = Field(default_factory=lambda: _env_bool("ENABLE_STREAMING", True))
+    benchmark_report_dir: Path = Field(
+        default_factory=lambda: Path(
+            os.getenv(
+                "BENCHMARK_REPORT_DIR",
+                "../data/processed/airflow/candidates",
+            )
+        )
+    )
 
 
 @lru_cache

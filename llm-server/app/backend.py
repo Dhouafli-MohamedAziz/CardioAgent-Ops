@@ -39,6 +39,14 @@ def _synthesize_grounded_reply(request: ChatCompletionRequest) -> str:
     """Generate a deterministic, evidence-grounded clinical summary from prompt context."""
     user_text = "\n".join(m.content for m in request.messages if m.role == "user")
     lower = user_text.lower()
+    if "clinician question:" in lower:
+        return (
+            "Free-form follow-up answers are unavailable with the deterministic "
+            "offline backend. Configure LLM_BACKEND=ollama and load a local model "
+            "to enable generated answers. The acoustic analysis and retrieved "
+            "evidence are still available above."
+        )
+
     prob_match = _PROB_RE.search(user_text)
     prob_pct = f"{float(prob_match.group(1)) * 100:.1f}%" if prob_match else "reported"
 

@@ -13,7 +13,9 @@ import pytest
 from onnx import TensorProto, helper
 
 from app.config import Settings
+from app.inference import OnnxAudioClassifier
 from app.main import create_app
+from app.preprocessing import preprocess_wav_bytes
 from tests.test_audio import make_synthetic_wav
 
 
@@ -202,6 +204,25 @@ async def test_predict_with_telemetry_enabled_returns_200(
 
     assert resp.status_code == 200
     assert resp.json()["signal_quality"]["clipped_ratio"] >= 0.0
+
+
+def test_committed_svm_onnx_returns_probabilities() -> None:
+    model_dir = Path(__file__).resolve().parents[1] / "models"
+    model_path = model_dir / "cardio_model.onnx"
+    meta_path = model_dir / "cardio_model_meta.json"
+    if not model_path.is_file():
+        pytest.skip("committed ONNX model not available")
+
+    classifier = OnnxAudioClassifier(model_path=model_path, meta_path=meta_path)
+    settings = Settings()
+    wav_bytes = make_synthetic_wav(duration_s=3.0, sample_rate=2000, freq_hz=120.0)
+    pre = preprocess_wav_bytes(wav_bytes, settings)
+    probs, aggregated, label = classifier.predict_windows(pre.windows, settings)
+
+    assert all(0.0 <= probability <= 1.0 for probability in probs)
+    assert any(0.0 < probability < 1.0 for probability in probs)
+    assert 0.0 <= aggregated <= 1.0
+    assert label in {"normal", "pathological"}
 
 
 @pytest.mark.anyio

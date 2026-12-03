@@ -1,3 +1,32 @@
+x-airflow-common: &airflow-common
+  image: ${AIRFLOW_IMAGE:-apache/airflow:3.4.0-python3.13}
+  profiles: ["airflow"]
+  environment: &airflow-common-env
+    AIRFLOW__CORE__EXECUTOR: CeleryExecutor
+    AIRFLOW__CORE__AUTH_MANAGER: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-api-server:8080/execution/
+    AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY:-}
+    PYTHONPATH: /opt/airflow/project
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg://${AIRFLOW_DB_USER:-airflow}:${AIRFLOW_DB_PASSWORD:-local-only-change-me}@airflow-postgres/${AIRFLOW_DB_NAME:-airflow}
+    AIRFLOW__CELERY__RESULT_BACKEND: db+postgresql+psycopg://${AIRFLOW_DB_USER:-airflow}:${AIRFLOW_DB_PASSWORD:-local-only-change-me}@airflow-postgres/${AIRFLOW_DB_NAME:-airflow}
+    AIRFLOW__CELERY__BROKER_URL: redis://:@airflow-redis:6379/0
+    AIRFLOW__CELERY__WORKER_CONCURRENCY: ${AIRFLOW_WORKER_CONCURRENCY:-1}
+    AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
+    AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_API_JWT_SECRET:-local-only-change-me}
+    _AIRFLOW_WWW_USER_CREATE: "true"
+    _AIRFLOW_WWW_USER_USERNAME: ${AIRFLOW_ADMIN_USERNAME:-airflow}
+    _AIRFLOW_WWW_USER_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD:-local-only-change-me}
+    _AIRFLOW_WWW_USER_EMAIL: ${AIRFLOW_ADMIN_EMAIL:-airflow@localhost}
+  volumes:
+    - airflow_logs:/opt/airflow/logs
+    - ./orchestration/airflow/dags:/opt/airflow/dags:ro
+    - ./orchestration:/opt/airflow/project/orchestration:ro
+  user: "${AIRFLOW_UID:-50000}:0"
+  networks:
+    - docker-network
+
 services:
   mlflow-server:
     build:
@@ -40,7 +69,11 @@ services:
       - "${API_GATEWAY_PORT:-8000}:8000"
     environment:
       - ORCHESTRATOR_URL=${ORCHESTRATOR_URL:-http://agent-orchestrator:8001}
+      - REQUEST_TIMEOUT_S=${REQUEST_TIMEOUT_S:-60.0}
+      - BENCHMARK_REPORT_DIR=/app/reports
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
+    volumes:
+      - ${BENCHMARK_REPORTS_HOST_PATH:-./data/processed/airflow/candidates}:/app/reports:ro
     depends_on:
       - agent-orchestrator
     networks:
@@ -58,8 +91,14 @@ services:
       - AUDIO_ENGINE_URL=${AUDIO_ENGINE_URL:-http://audio-engine:8002}
       - VECTOR_DB_URL=${VECTOR_DB_URL:-http://vector-db:6333}
       - LLM_SERVER_URL=${LLM_SERVER_URL:-http://llm-server:11434}
+      - LLM_MODEL=${DEFAULT_MODEL:-cardioagent-qwen-1.5b}
+      - REQUEST_TIMEOUT_S=${REQUEST_TIMEOUT_S:-60.0}
       - MLFLOW_TRACKING_URI=http://mlflow-server:5000
       - MLFLOW_TELEMETRY_ENABLED=${MLFLOW_TELEMETRY_ENABLED:-true}
+      - LANGSMITH_ENABLED=${LANGSMITH_ENABLED:-false}
+      - LANGSMITH_API_KEY=${LANGSMITH_API_KEY:-}
+      - LANGSMITH_ENDPOINT=${LANGSMITH_ENDPOINT:-https://api.smith.langchain.com}
+      - LANGSMITH_PROJECT=${LANGSMITH_PROJECT:-cardioagent-ops}
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
     depends_on:
       - audio-engine
@@ -106,7 +145,7 @@ services:
       - "${LLM_SERVER_PORT:-11434}:11434"
     environment:
       - LLM_BACKEND=${LLM_BACKEND:-grounded}
-      - DEFAULT_MODEL=${DEFAULT_MODEL:-meditron-7b}
+      - DEFAULT_MODEL=${DEFAULT_MODEL:-cardioagent-qwen-1.5b}
       - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-http://ollama:11434}
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
     networks:
@@ -121,14 +160,172 @@ services:
       - "11435:11434"
     volumes:
       - ollama_data:/root/.ollama
+      - ./llm-server/Modelfile:/Modelfile:ro
+      - ./llm_finetuning/outputs/cardio_qwen_merged.gguf:/models/cardio_qwen_merged.gguf:ro
     networks:
       - docker-network
+
+  airflow-postgres:
+    image: postgres:16
+    profiles: ["airflow"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${AIRFLOW_DB_USER:-airflow}
+      POSTGRES_PASSWORD: ${AIRFLOW_DB_PASSWORD:-local-only-change-me}
+      POSTGRES_DB: ${AIRFLOW_DB_NAME:-airflow}
+    volumes:
+      - airflow_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - docker-network
+
+  airflow-redis:
+    image: redis:7.2-bookworm
+    profiles: ["airflow"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - docker-network
+
+  airflow-init:
+    <<: *airflow-common
+    command: version
+    restart: "no"
+    environment:
+      <<: *airflow-common-env
+      _AIRFLOW_DB_MIGRATE: "true"
+    depends_on:
+      airflow-postgres:
+        condition: service_healthy
+
+  airflow-api-server:
+    <<: *airflow-common
+    command: api-server
+    restart: unless-stopped
+    ports:
+      - "${AIRFLOW_HOST:-127.0.0.1}:${AIRFLOW_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/api/v2/monitor/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    depends_on:
+      airflow-postgres:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-scheduler:
+    <<: *airflow-common
+    command: scheduler
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "airflow jobs check --job-type SchedulerJob --hostname \"$${HOSTNAME}\""]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    depends_on:
+      airflow-postgres:
+        condition: service_healthy
+      airflow-redis:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-dag-processor:
+    <<: *airflow-common
+    command: dag-processor
+    restart: unless-stopped
+    depends_on:
+      airflow-postgres:
+        condition: service_healthy
+      airflow-redis:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-triggerer:
+    <<: *airflow-common
+    command: triggerer
+    restart: unless-stopped
+    depends_on:
+      airflow-postgres:
+        condition: service_healthy
+      airflow-redis:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-worker:
+    <<: *airflow-common
+    image: cardioagent-airflow-worker:${AIRFLOW_VERSION:-3.4.0}
+    build:
+      context: .
+      dockerfile: orchestration/airflow/Dockerfile
+      args:
+        AIRFLOW_IMAGE: ${AIRFLOW_IMAGE:-apache/airflow:3.4.0-python3.13}
+    command: celery worker
+    restart: unless-stopped
+    environment:
+      <<: *airflow-common-env
+      DUMB_INIT_SETSID: "0"
+      PYTHONPATH: /opt/airflow/project
+      CARDIO_DATASET_NAME: ${CARDIO_DATASET_NAME:-ourdataset}
+      CARDIO_DATASET_SOURCE: ${CARDIO_DATASET_SOURCE:-/data/source/ourdataset/ourdataset/train}
+      CARDIO_MANIFEST_ROOT: ${CARDIO_MANIFEST_ROOT:-/data/processed/airflow/manifests}
+      CARDIO_CANDIDATE_ROOT: ${CARDIO_CANDIDATE_ROOT:-/data/processed/airflow/candidates}
+      CARDIO_TRAIN_EPOCHS: ${CARDIO_TRAIN_EPOCHS:-8}
+      CARDIO_USE_PRETRAINED: ${CARDIO_USE_PRETRAINED:-false}
+      MLFLOW_TRACKING_URI: http://mlflow-server:5000
+      MODEL_FILE_NAME: ${MODEL_FILE_NAME:-cardio_model.onnx}
+      MODEL_META_FILE_NAME: ${MODEL_META_FILE_NAME:-cardio_model_meta.json}
+    volumes:
+      - airflow_logs:/opt/airflow/logs
+      - airflow_torch_cache:/home/airflow/.cache/torch
+      - ./orchestration/airflow/dags:/opt/airflow/dags:ro
+      - ./orchestration:/opt/airflow/project/orchestration:ro
+      - ./data/ourdataset:/data/source/ourdataset:ro
+      - ./data/processed:/data/processed
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "celery --app airflow.providers.celery.executors.celery_executor.app inspect ping -d \"celery@$${HOSTNAME}\" || celery --app airflow.executors.celery_executor.app inspect ping -d \"celery@$${HOSTNAME}\"",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    depends_on:
+      airflow-postgres:
+        condition: service_healthy
+      airflow-redis:
+        condition: service_healthy
+      airflow-api-server:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
+      mlflow-server:
+        condition: service_healthy
 
 volumes:
   mlflow_data:
   qdrant_data:
   hf_cache:
   ollama_data:
+  airflow_logs:
+  airflow_postgres_data:
+  airflow_torch_cache:
 
 networks:
   docker-network:

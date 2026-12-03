@@ -90,7 +90,6 @@ class TransformerCNNHybrid(nn.Module):
             nn.Conv2d(32, embed_dim, kernel_size=3, padding=1),
             nn.BatchNorm2d(embed_dim),
             nn.ReLU(inplace=True),
-            nn.AdaptiveAvgPool2d((1, None)),
         )
         encoder_layer = nn.TransformerEncoderLayer(
             d_model=embed_dim,
@@ -103,8 +102,8 @@ class TransformerCNNHybrid(nn.Module):
         self.head = nn.Linear(embed_dim, num_classes)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        # (B, 1, F, T) -> (B, C, 1, T') -> (B, T', C)
-        feat = self.stem(x).squeeze(2).transpose(1, 2)
+        # (B, 1, F, T) -> (B, C, F', T') -> (B, T', C)
+        feat = self.stem(x).mean(dim=2).transpose(1, 2)
         encoded = self.transformer(feat)
         pooled = encoded.mean(dim=1)
         return self.head(pooled)
@@ -175,4 +174,5 @@ def export_model_to_onnx(
         output_names=["logits"],
         dynamic_axes={"input": {0: "batch_size"}, "logits": {0: "batch_size"}},
         opset_version=17,
+        dynamo=False,
     )

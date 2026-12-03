@@ -1,6 +1,5 @@
-# Sovereign Cardiology LLM Modelfile (Ollama / GGUF INT4)
-# Usage with Ollama: ollama create meditron-7b -f Modelfile
-FROM qwen2.5:7b-instruct-q4_K_M
+# Quantized GGUF made from the merged CardioAgent QLoRA model.
+FROM /models/cardio_qwen_merged.gguf
 
 PARAMETER temperature 0.1
 PARAMETER num_ctx 4096

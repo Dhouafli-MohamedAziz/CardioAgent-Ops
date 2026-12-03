@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 
 class Settings(BaseModel):
-    """Runtime and signal-processing settings loaded from environment variables."""
+    """Runtime, signal-processing, and training settings loaded from environment variables."""
 
     service_name: str = Field(default_factory=lambda: os.getenv("SERVICE_NAME", "audio-engine"))
     service_version: str = Field(default_factory=lambda: os.getenv("SERVICE_VERSION", "0.1.0"))
@@ -92,6 +92,16 @@ class Settings(BaseModel):
     mlflow_telemetry_enabled: bool = Field(
         default_factory=lambda: os.getenv("MLFLOW_TELEMETRY_ENABLED", "false").lower()
         in {"1", "true", "yes"},
+    )
+    training_validation_split: float = Field(
+        default_factory=lambda: float(os.getenv("TRAINING_VALIDATION_SPLIT", "0.2")),
+        gt=0.0,
+        lt=1.0,
+    )
+    training_test_split: float = Field(
+        default_factory=lambda: float(os.getenv("TRAINING_TEST_SPLIT", "0.15")),
+        gt=0.0,
+        lt=1.0,
     )
 
 

@@ -15,7 +15,9 @@ class Settings(BaseModel):
     log_level: str = Field(default_factory=lambda: os.getenv("LOG_LEVEL", "INFO"))
 
     llm_backend: str = Field(default_factory=lambda: os.getenv("LLM_BACKEND", "grounded"))
-    default_model: str = Field(default_factory=lambda: os.getenv("DEFAULT_MODEL", "meditron-7b"))
+    default_model: str = Field(
+        default_factory=lambda: os.getenv("DEFAULT_MODEL", "cardioagent-qwen-1.5b")
+    )
     ollama_base_url: str = Field(
         default_factory=lambda: os.getenv("OLLAMA_BASE_URL", "http://localhost:11435").rstrip("/")
     )

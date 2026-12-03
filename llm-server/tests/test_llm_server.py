@@ -84,6 +84,31 @@ async def test_grounded_chat_completion_pathological_and_normal() -> None:
 
 
 @pytest.mark.anyio
+async def test_grounded_backend_explains_free_form_question_limitation() -> None:
+    async with _async_client() as client:
+        resp = await client.post(
+            "/v1/chat/completions",
+            json={
+                "model": "meditron-7b",
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": (
+                            "Acoustic Model Prediction: normal (p=0.120).\n"
+                            "Clinician Question: What does this result mean?"
+                        ),
+                    }
+                ],
+            },
+        )
+
+    assert resp.status_code == 200
+    content = resp.json()["choices"][0]["message"]["content"]
+    assert "Free-form follow-up answers are unavailable" in content
+    assert "LLM_BACKEND=ollama" in content
+
+
+@pytest.mark.anyio
 async def test_grounded_streaming_sse() -> None:
     async with _async_client() as client:
         resp = await client.post(

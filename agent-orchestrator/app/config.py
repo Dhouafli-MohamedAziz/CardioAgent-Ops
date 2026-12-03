@@ -30,7 +30,9 @@ class Settings(BaseModel):
         default_factory=lambda: os.getenv("LLM_SERVER_URL", "http://llm-server:11434").rstrip("/")
     )
 
-    llm_model: str = Field(default_factory=lambda: os.getenv("LLM_MODEL", "meditron-7b"))
+    llm_model: str = Field(
+        default_factory=lambda: os.getenv("LLM_MODEL", "cardioagent-qwen-1.5b")
+    )
     rag_collection: str = Field(
         default_factory=lambda: os.getenv("RAG_COLLECTION", "pcg_guidelines")
     )
@@ -45,7 +47,7 @@ class Settings(BaseModel):
         le=1.0,
     )
     request_timeout_s: float = Field(
-        default_factory=lambda: float(os.getenv("REQUEST_TIMEOUT_S", "30.0")),
+        default_factory=lambda: float(os.getenv("REQUEST_TIMEOUT_S", "60.0")),
         gt=0.0,
     )
     mlflow_tracking_uri: str = Field(
@@ -54,6 +56,23 @@ class Settings(BaseModel):
     mlflow_telemetry_enabled: bool = Field(
         default_factory=lambda: os.getenv("MLFLOW_TELEMETRY_ENABLED", "false").lower()
         in {"1", "true", "yes"}
+    )
+    langsmith_enabled: bool = Field(
+        default_factory=lambda: os.getenv("LANGSMITH_ENABLED", "false").lower()
+        in {"1", "true", "yes"}
+    )
+    langsmith_api_key: str = Field(
+        default_factory=lambda: os.getenv("LANGSMITH_API_KEY", "")
+    )
+    langsmith_endpoint: str = Field(
+        default_factory=lambda: os.getenv(
+            "LANGSMITH_ENDPOINT", "https://api.smith.langchain.com"
+        ).rstrip("/")
+    )
+    langsmith_project: str = Field(
+        default_factory=lambda: os.getenv(
+            "LANGSMITH_PROJECT", "cardioagent-ops"
+        )
     )
 
 

@@ -1,0 +1,56 @@
+{
+  "dataset": "C:\\Users\\azizd\\OneDrive\\Desktop\\CardioAgent-Ops\\CardioAgent-Ops\\data\\ourdataset\\ourdataset\\train",
+  "max_files_per_class": 40,
+  "epochs": 1,
+  "use_pretrained": false,
+  "n_train_windows": 456,
+  "n_val_windows": 87,
+  "selected_model": "transformer_cnn_hybrid",
+  "results": [
+    {
+      "name": "decision_tree",
+      "feature_type": "1d",
+      "recall_pathological": 0.8529411764705882,
+      "precision_pathological": 0.58,
+      "f1_pathological": 0.6904761904761905,
+      "accuracy": 0.7011494252873564,
+      "roc_auc": 0.7283573806881243
+    },
+    {
+      "name": "svm_rbf",
+      "feature_type": "1d",
+      "recall_pathological": 0.9705882352941176,
+      "precision_pathological": 0.6111111111111112,
+      "f1_pathological": 0.75,
+      "accuracy": 0.7471264367816092,
+      "roc_auc": 0.8218645948945615
+    },
+    {
+      "name": "custom_cnn",
+      "feature_type": "2d",
+      "recall_pathological": 1.0,
+      "precision_pathological": 0.39080459770114945,
+      "f1_pathological": 0.5619834710743802,
+      "accuracy": 0.39080459770114945,
+      "roc_auc": 0.844062153163152
+    },
+    {
+      "name": "resnet18_transfer",
+      "feature_type": "2d",
+      "recall_pathological": 0.4117647058823529,
+      "precision_pathological": 0.6086956521739131,
+      "f1_pathological": 0.49122807017543857,
+      "accuracy": 0.6666666666666666,
+      "roc_auc": 0.8091009988901221
+    },
+    {
+      "name": "transformer_cnn_hybrid",
+      "feature_type": "2d",
+      "recall_pathological": 1.0,
+      "precision_pathological": 0.5862068965517241,
+      "f1_pathological": 0.7391304347826086,
+      "accuracy": 0.7241379310344828,
+      "roc_auc": 0.8379578246392897
+    }
+  ]
+}

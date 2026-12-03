@@ -3,7 +3,7 @@
 import hashlib
 import json
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import numpy as np
 import onnxruntime as ort
@@ -75,6 +75,7 @@ class OnnxAudioClassifier:
             providers=["CPUExecutionProvider"],
         )
         self._input_name = self._session.get_inputs()[0].name
+        self._output_metas = self._session.get_outputs()
 
     @property
     def threshold(self) -> float:
@@ -89,6 +90,31 @@ class OnnxAudioClassifier:
             sha256=self.sha256,
         )
 
+    @staticmethod
+    def _select_probability_output(
+        outputs: list[Any], output_metas: list[Any]
+    ) -> Any:
+        """Select the probability tensor from sklearn/torch ONNX outputs.
+
+        scikit-learn ONNX models typically return ``[label, probabilities]``.
+        The label output is int64 and must never be treated as a probability.
+        """
+        for value in outputs:
+            if isinstance(value, list) and value and isinstance(value[0], dict):
+                return value
+        candidates: list[np.ndarray] = []
+        for meta, value in zip(output_metas, outputs, strict=True):
+            if getattr(meta, "type", "") != "tensor(float)":
+                continue
+            array = np.asarray(value)
+            if array.ndim == 2 and array.shape[1] == 2:
+                return array
+            if array.ndim == 1 or (array.ndim == 2 and array.shape[1] == 1):
+                candidates.append(array)
+        if candidates:
+            return candidates[0]
+        return np.asarray(outputs[0])
+
     def predict_windows(
         self, windows: list[np.ndarray], settings: Settings
     ) -> tuple[list[float], float, Literal["normal", "pathological"]]:
@@ -99,8 +125,7 @@ class OnnxAudioClassifier:
             batch = extract_batch_mel_spectrograms(windows, settings)
 
         outputs = self._session.run(None, {self._input_name: batch})
-        # Support sklearn-onnx classifiers that return [labels, list_of_dicts] or [probs]
-        raw = outputs[1] if len(outputs) > 1 and isinstance(outputs[1], list) else outputs[0]
+        raw = self._select_probability_output(outputs, self._output_metas)
         if isinstance(raw, list) and raw and isinstance(raw[0], dict):
             probs = [float(np.clip(item.get(1, item.get("1", 0.0)), 0.0, 1.0)) for item in raw]
         else:

@@ -11,10 +11,12 @@ from typing import Annotated, Any
 import httpx
 from fastapi import Depends, FastAPI, File, Form, Header, Request, UploadFile
 from fastapi.responses import StreamingResponse
+from langsmith import AsyncClient
 
 from app.config import Settings, get_settings
 from app.errors import OrchestratorError, register_exception_handlers
 from app.graph import OrchestratorState, build_orchestrator_graph
+from app.langsmith_telemetry import LangSmithTelemetry
 from app.schemas import (
     AudioAnalysis,
     ClinicalAssessment,
@@ -72,6 +74,8 @@ def create_app(
     """Create and configure the Agent Orchestrator FastAPI application."""
     cfg = settings or get_settings()
     _configure_logging(cfg.log_level)
+    if cfg.langsmith_enabled and not cfg.langsmith_api_key:
+        raise ValueError("LANGSMITH_API_KEY is required when LANGSMITH_ENABLED=true.")
 
     @asynccontextmanager
     async def lifespan(application: FastAPI):
@@ -79,14 +83,31 @@ def create_app(
         client = http_client or httpx.AsyncClient(
             timeout=httpx.Timeout(cfg.request_timeout_s)
         )
+        langsmith_client: AsyncClient | None = None
         application.state.settings = cfg
         application.state.http_client = client
         application.state.graph = build_orchestrator_graph(client, cfg)
+        application.state.langsmith_telemetry = None
+        if cfg.langsmith_enabled:
+            langsmith_client = AsyncClient(
+                api_url=cfg.langsmith_endpoint,
+                api_key=cfg.langsmith_api_key,
+                timeout_ms=1500,
+                retry_config={"max_retries": 1},
+            )
+            application.state.langsmith_telemetry = LangSmithTelemetry(
+                langsmith_client,
+                project=cfg.langsmith_project,
+                environment=cfg.environment,
+                service_version=cfg.service_version,
+            )
         try:
             yield
         finally:
             if owns_client:
                 await client.aclose()
+            if langsmith_client is not None:
+                await langsmith_client.aclose()
 
     application = FastAPI(
         title="CardioAgent-Ops Agent Orchestrator",
@@ -112,6 +133,7 @@ def create_app(
         session_id: Annotated[str | None, Form()] = None,
         anonymized_patient_hash: Annotated[str | None, Form()] = None,
         prompt: Annotated[str | None, Form()] = None,
+        question: Annotated[str | None, Form()] = None,
         accept: Annotated[str | None, Header(alias="Accept")] = None,
     ) -> OrchestrateResponse | StreamingResponse:
         """Execute the 3-agent LangGraph pipeline and return JSON or SSE stream."""
@@ -123,27 +145,48 @@ def create_app(
         initial_state: OrchestratorState = {
             "audio_bytes": audio_bytes,
             "prompt": prompt,
+            "question": question,
         }
 
         if accept and "text/event-stream" in accept.lower():
             async def event_stream() -> AsyncIterator[bytes]:
                 t0 = time.perf_counter()
+                status = "failed"
                 merged_state: OrchestratorState = dict(initial_state)
-                async for event in compiled_graph.astream(initial_state):
-                    for node_name, node_output in event.items():
-                        merged_state.update(node_output)
-                        payload = json.dumps({"stage": node_name, "data": node_output})
-                        yield f"event: {node_name}\ndata: {payload}\n\n".encode()
-                total_ms = (time.perf_counter() - t0) * 1000.0
-                final_resp = _assemble_response(request_id, merged_state, total_ms)
-                yield (
-                    f"event: completed\ndata: {final_resp.model_dump_json()}\n\n"
-                ).encode()
+                try:
+                    async for event in compiled_graph.astream(initial_state):
+                        for node_name, node_output in event.items():
+                            merged_state.update(node_output)
+                            payload = json.dumps({"stage": node_name, "data": node_output})
+                            yield f"event: {node_name}\ndata: {payload}\n\n".encode()
+                    total_ms = (time.perf_counter() - t0) * 1000.0
+                    final_resp = _assemble_response(request_id, merged_state, total_ms)
+                    status = "completed"
+                    yield (
+                        f"event: completed\ndata: {final_resp.model_dump_json()}\n\n"
+                    ).encode()
+                finally:
+                    telemetry = request.app.state.langsmith_telemetry
+                    if telemetry is not None:
+                        await telemetry.record_workflow(
+                            status=status,
+                            duration_ms=(time.perf_counter() - t0) * 1000.0,
+                        )
 
             return StreamingResponse(event_stream(), media_type="text/event-stream")
 
         t0 = time.perf_counter()
-        final_state: OrchestratorState = await compiled_graph.ainvoke(initial_state)
+        status = "failed"
+        try:
+            final_state: OrchestratorState = await compiled_graph.ainvoke(initial_state)
+            status = "completed"
+        finally:
+            telemetry = request.app.state.langsmith_telemetry
+            if telemetry is not None:
+                await telemetry.record_workflow(
+                    status=status,
+                    duration_ms=(time.perf_counter() - t0) * 1000.0,
+                )
         total_ms = (time.perf_counter() - t0) * 1000.0
         response = _assemble_response(request_id, final_state, total_ms)
 

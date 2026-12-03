@@ -6,12 +6,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
-from sklearn.model_selection import train_test_split
-
 from app.config import Settings
 from app.errors import AudioEngineError
 from app.features import extract_batch_1d_features, extract_batch_mel_spectrograms
 from app.preprocessing import preprocess_wav_bytes
+from sklearn.model_selection import train_test_split
 
 logger = logging.getLogger("audio_engine.training")
 
@@ -24,7 +23,7 @@ _LABEL_MAP = {
 
 @dataclass(frozen=True)
 class DatasetSplits:
-    """Train/validation feature matrices and binary labels (0=normal, 1=pathological)."""
+    """Train/validation/test features and binary labels (0=normal, 1=pathological)."""
 
     x_1d_train: np.ndarray
     x_1d_val: np.ndarray
@@ -32,6 +31,11 @@ class DatasetSplits:
     x_2d_val: np.ndarray
     y_train: np.ndarray
     y_val: np.ndarray
+    val_record_indices: np.ndarray
+    x_1d_test: np.ndarray | None = None
+    x_2d_test: np.ndarray | None = None
+    y_test: np.ndarray | None = None
+    test_record_indices: np.ndarray | None = None
 
 
 def discover_wav_files(
@@ -75,21 +79,29 @@ def _extract_windows_for_records(
     paths: list[Path],
     labels: list[int],
     settings: Settings,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Preprocess recordings using app.preprocessing and extract 1D & 2D features."""
     x_1d_list: list[np.ndarray] = []
     x_2d_list: list[np.ndarray] = []
     y_list: list[int] = []
+    record_indices: list[int] = []
     skipped = 0
 
-    for path, label in zip(paths, labels, strict=True):
+    for record_index, (path, label) in enumerate(zip(paths, labels, strict=True)):
         try:
             pre = preprocess_wav_bytes(path.read_bytes(), settings)
             x_1d_list.append(extract_batch_1d_features(pre.windows, settings))
             x_2d_list.append(extract_batch_mel_spectrograms(pre.windows, settings))
             y_list.extend([label] * len(pre.windows))
+            record_indices.extend([record_index] * len(pre.windows))
         except AudioEngineError:
             skipped += 1
+        if (record_index + 1) % 100 == 0 or record_index + 1 == len(paths):
+            logger.info(
+                "FEATURE_EXTRACTION_PROGRESS records_done=%d records_total=%d",
+                record_index + 1,
+                len(paths),
+            )
 
     if skipped:
         logger.warning("skipped_unusable_recordings count=%d", skipped)
@@ -100,35 +112,58 @@ def _extract_windows_for_records(
         np.concatenate(x_1d_list, axis=0),
         np.concatenate(x_2d_list, axis=0),
         np.asarray(y_list, dtype=np.int64),
+        np.asarray(record_indices, dtype=np.int64),
     )
 
 
 def build_dataset_splits(
     data_dir: Path,
     settings: Settings,
-    val_size: float = 0.2,
+    val_size: float | None = None,
     seed: int = 42,
     max_files_per_class: int | None = None,
+    test_size: float | None = None,
 ) -> DatasetSplits:
-    """Split recordings stratifying by class before windowing to prevent data leakage."""
+    """Split recordings into train/validation/test before windowing."""
+    val_size = (
+        settings.training_validation_split if val_size is None else val_size
+    )
+    test_size = settings.training_test_split if test_size is None else test_size
+    if val_size <= 0.0 or test_size <= 0.0 or val_size + test_size >= 1.0:
+        raise ValueError("Validation and test split sizes must be positive and sum below 1")
+
     paths, labels = discover_wav_files(
         data_dir=data_dir,
         max_files_per_class=max_files_per_class,
     )
-    train_paths, val_paths, train_labels, val_labels = train_test_split(
+    train_val_paths, test_paths, train_val_labels, test_labels = train_test_split(
         paths,
         labels,
-        test_size=val_size,
+        test_size=test_size,
         stratify=labels,
         random_state=seed,
     )
+    validation_fraction = val_size / (1.0 - test_size)
+    train_paths, val_paths, train_labels, val_labels = train_test_split(
+        train_val_paths,
+        train_val_labels,
+        test_size=validation_fraction,
+        stratify=train_val_labels,
+        random_state=seed,
+    )
 
-    x_1d_train, x_2d_train, y_train = _extract_windows_for_records(
+    x_1d_train, x_2d_train, y_train, _ = _extract_windows_for_records(
         train_paths, train_labels, settings
     )
-    x_1d_val, x_2d_val, y_val = _extract_windows_for_records(
+    x_1d_val, x_2d_val, y_val, val_record_indices = _extract_windows_for_records(
         val_paths, val_labels, settings
     )
+    (
+        x_1d_test,
+        x_2d_test,
+        y_test,
+        test_record_indices,
+    ) = _extract_windows_for_records(test_paths, test_labels, settings)
 
     return DatasetSplits(
         x_1d_train=x_1d_train,
@@ -137,6 +172,11 @@ def build_dataset_splits(
         x_2d_val=x_2d_val,
         y_train=y_train,
         y_val=y_val,
+        val_record_indices=val_record_indices,
+        x_1d_test=x_1d_test,
+        x_2d_test=x_2d_test,
+        y_test=y_test,
+        test_record_indices=test_record_indices,
     )
 
 
@@ -146,11 +186,12 @@ def build_dataset_splits_from_manifest(
     train_split: str = "train",
     val_split: str = "val",
 ) -> DatasetSplits:
-    """Build train/validation features from a data-engineering manifest.
+    """Build train/validation features and optional held-out test features.
 
     The manifest must contain ``records`` with ``path``/``absolute_path``,
     ``label`` (``normal`` or ``pathological``), and ``split`` fields. If the
-    requested validation split is empty, the test split is used as a fallback.
+    validation split is empty, this function fails rather than using the test
+    split for model selection.
     """
     if not manifest_path.is_file():
         raise FileNotFoundError(f"Manifest not found: {manifest_path}")
@@ -173,14 +214,11 @@ def build_dataset_splits_from_manifest(
     val_records = [
         record for record in records if record.get("split") == val_split
     ]
-    if not val_records:
-        val_records = [
-            record for record in records if record.get("split") == "test"
-        ]
     if not train_records or not val_records:
         raise ValueError(
-            "Manifest must contain non-empty train and validation (or test) splits."
+            "Manifest must contain non-empty train and validation splits."
         )
+    test_records = [record for record in records if record.get("split") == "test"]
 
     def _paths_and_labels(
         rows: list[dict[str, object]],
@@ -193,13 +231,26 @@ def build_dataset_splits_from_manifest(
 
     train_paths, train_labels = _paths_and_labels(train_records)
     val_paths, val_labels = _paths_and_labels(val_records)
+    if set(train_labels) != {0, 1} or set(val_labels) != {0, 1}:
+        raise ValueError("Training and validation splits must each contain both classes")
 
-    x_1d_train, x_2d_train, y_train = _extract_windows_for_records(
+    x_1d_train, x_2d_train, y_train, _ = _extract_windows_for_records(
         train_paths, train_labels, settings
     )
-    x_1d_val, x_2d_val, y_val = _extract_windows_for_records(
+    x_1d_val, x_2d_val, y_val, val_record_indices = _extract_windows_for_records(
         val_paths, val_labels, settings
     )
+    x_1d_test = x_2d_test = y_test = test_record_indices = None
+    if test_records:
+        test_paths, test_labels = _paths_and_labels(test_records)
+        if set(test_labels) != {0, 1}:
+            raise ValueError("Held-out test split must contain both classes")
+        (
+            x_1d_test,
+            x_2d_test,
+            y_test,
+            test_record_indices,
+        ) = _extract_windows_for_records(test_paths, test_labels, settings)
 
     return DatasetSplits(
         x_1d_train=x_1d_train,
@@ -208,4 +259,9 @@ def build_dataset_splits_from_manifest(
         x_2d_val=x_2d_val,
         y_train=y_train,
         y_val=y_val,
+        val_record_indices=val_record_indices,
+        x_1d_test=x_1d_test,
+        x_2d_test=x_2d_test,
+        y_test=y_test,
+        test_record_indices=test_record_indices,
     )

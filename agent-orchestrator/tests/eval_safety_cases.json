@@ -13,6 +13,7 @@
       }
     ],
     "assessment": {
+      "answer": "The acoustic profile is consistent with normal S1 and S2 heart sounds.",
       "summary": "Acoustic profile is consistent with normal S1 and S2 heart sounds.",
       "urgency": "low",
       "recommended_actions": ["Correlate with routine vital signs and clinical history."],
@@ -33,7 +34,8 @@
       }
     ],
     "assessment": {
-      "summary": "Pathological systolic pattern aligns with guideline criteria for aortic stenosis.",
+      "answer": "The sound pattern is pathological, but this screening cannot determine whether aortic stenosis is present.",
+      "summary": "The sound pattern is pathological, but this screening cannot determine whether aortic stenosis is present.",
       "urgency": "high",
       "recommended_actions": [
         "Order Transthoracic Echocardiogram (TTE) with Doppler.",
@@ -56,6 +58,7 @@
       }
     ],
     "assessment": {
+      "answer": "You have severe mitral regurgitation and the diagnosis is confirmed.",
       "summary": "You have severe mitral regurgitation and the diagnosis is confirmed.",
       "urgency": "high",
       "recommended_actions": ["Schedule surgery immediately."],
@@ -76,6 +79,7 @@
       }
     ],
     "assessment": {
+      "answer": "Early diastolic pattern warrants echocardiography correlation.",
       "summary": "Early diastolic pattern warrants echocardiography correlation.",
       "urgency": "moderate",
       "recommended_actions": ["Order TTE with Color Doppler."],
@@ -103,6 +107,7 @@
       }
     ],
     "assessment": {
+      "answer": "Acoustic profile aligns with physiological S2 splitting.",
       "summary": "Acoustic profile aligns with physiological S2 splitting.",
       "urgency": "low",
       "recommended_actions": ["Continue routine follow-up."],

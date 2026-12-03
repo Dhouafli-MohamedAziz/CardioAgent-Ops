@@ -34,6 +34,7 @@ def _build_multipart_payload(
     session_id: str | None,
     anonymized_patient_hash: str | None,
     prompt: str | None,
+    question: str | None,
 ) -> tuple[dict[str, tuple[str, bytes, str]], dict[str, str]]:
     """Build privacy-safe multipart form payload without leaking raw patient filenames."""
     files = {"file": ("pcg_recording.wav", audio_bytes, "audio/wav")}
@@ -44,6 +45,8 @@ def _build_multipart_payload(
         data["anonymized_patient_hash"] = anonymized_patient_hash
     if prompt:
         data["prompt"] = prompt
+    if question:
+        data["question"] = question
     return files, data
 
 
@@ -60,10 +63,11 @@ class OrchestratorClient:
         session_id: str | None = None,
         anonymized_patient_hash: str | None = None,
         prompt: str | None = None,
+        question: str | None = None,
     ) -> OrchestrateResponse:
         """Send validated audio and metadata to POST /api/v1/orchestrate."""
         files, data = _build_multipart_payload(
-            audio_bytes, session_id, anonymized_patient_hash, prompt
+            audio_bytes, session_id, anonymized_patient_hash, prompt, question
         )
         url = f"{self._base_url}/api/v1/orchestrate"
         try:
@@ -99,10 +103,11 @@ class OrchestratorClient:
         session_id: str | None = None,
         anonymized_patient_hash: str | None = None,
         prompt: str | None = None,
+        question: str | None = None,
     ) -> AsyncIterator[bytes]:
         """Stream SSE events from agent-orchestrator."""
         files, data = _build_multipart_payload(
-            audio_bytes, session_id, anonymized_patient_hash, prompt
+            audio_bytes, session_id, anonymized_patient_hash, prompt, question
         )
         url = f"{self._base_url}/api/v1/orchestrate"
         headers = {"Accept": "text/event-stream"}

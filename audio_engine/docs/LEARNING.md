@@ -1,5 +1,42 @@
 # Audio Engine Design Decisions & Engineering Log
 
+## 2026-12-03 — Kubernetes Request Deadline
+- **Shared 60-second deadline:** local LLM inference took about 26 seconds in a measured request, leaving too little room under the original 30-second timeout for normal variation.
+- **Bounded rather than unlimited wait:** gateway and orchestrator deadlines stay aligned and finite, avoiding an unbounded clinical request while allowing slower local inference.
+- **Latency is still an operational concern:** increasing the deadline prevents premature gateway failures but does not reduce inference time; sustained near-limit requests call for investigation of local CPU and model-serving capacity.
+
+## 2026-12-03 — Kubernetes & LangSmith Deployment Trade-offs
+- **Single-node Kubernetes baseline:** Docker Desktop and local `:dev` images make the six-service topology reproducible for development, but are not a production release or availability strategy.
+- **Internal-only service exposure:** ClusterIP services plus a local port-forward limit network exposure; public ingress remains a separate security decision requiring authentication and TLS.
+- **One replica for stateful and rate-limited components:** SQLite-backed MLflow, embedded Qdrant, and the in-memory gateway rate limiter constrain horizontal scaling until shared backends are introduced.
+- **Manual LangSmith summaries instead of automatic graph tracing:** this sacrifices per-node prompt/output debugging but prevents clinical payloads, audio, and retrieved evidence from being sent to a third party.
+- **LangSmith disabled by default:** operators must supply a secret and explicitly enable telemetry after reviewing organizational retention and data-handling requirements.
+
+## 2026-12-03 — Optional Airflow Training Orchestration
+- **Airflow as an opt-in Compose profile:** the scheduler, API server, DAG processor, triggerer, worker, Postgres metadata database, and Redis broker stay out of the default six-service startup. This adds local workflow automation without changing the clinical request path or CI stack.
+- **Dedicated training virtual environment in the worker:** Airflow's Python dependencies remain separate from the audio-engine training pins, avoiding dependency resolution conflicts while matching the existing Python 3.13 training runtime.
+- **Manual runs and staged candidates:** the DAG is trigger-only and validates its benchmark outputs in an isolated run directory. It does not auto-promote a candidate over the serving ONNX model, avoiding an unreviewed deployment based on a single benchmark.
+- **Aggregate-only Airflow task outputs:** worker subprocess output is captured, and only allowlisted aggregate progress and evaluation events reach task logs. XCom carries manifest/candidate paths only; raw stderr and recording-level metadata remain hidden.
+- **Privacy-safe failure diagnostics:** failed subprocesses expose only the exception class and stage in Airflow logs, not traceback paths or record-specific details.
+- **Local Compose scope:** Postgres and Redis provide persistent Airflow metadata and Celery task dispatch, but the official Compose-based setup is not production-hardened; production authentication, secrets, artifact storage, availability, and deployment controls remain future work.
+
+## 2026-12-03 — Recording-Level Model Evaluation
+- **One score per recording:** window probabilities are averaged before evaluation, matching the serving aggregation behavior and avoiding treating correlated windows as independent examples. This reduces the effective sample count but makes the reported unit clearer.
+- **Validation and test have separate jobs:** recordings are split before windowing; model selection and threshold trade-offs use validation only, while the held-out test is evaluated once for the validation-selected model.
+- **Recall-first selection remains a trade-off:** the configured threshold is reported alongside precision, recall, F1, specificity, and threshold curves. This preserves current screening-oriented selection without presenting it as a clinically approved operating point.
+- **Aggregate report artifacts:** JSON, Markdown, HTML, and chart files explain model comparison, threshold behavior, loss curves, and held-out confusion counts without embedding recording paths, names, or identifiers.
+
+## 2026-12-03 — Signal-First Dashboard & Report Access
+- **Waveform preview is local to the browser:** decoding the selected WAV for its visible waveform avoids adding a signal-preview endpoint or storing another audio copy; it is an orientation aid, not a clinical visualization.
+- **Reports use a read-only candidate mount:** the gateway returns aggregate metrics and an allowlist of generated PNG charts, not candidate models, manifests, or arbitrary files. This adds a narrow API surface while keeping the training artifacts out of static hosting.
+- **No fabricated performance state:** the report view stays explicit when no completed report exists. This means the model comparison remains empty until a benchmark finishes, rather than borrowing validation numbers from an unrelated run.
+- **Architecture map is explanatory, not live topology:** service relationships and ports come from the deployment design; only the gateway status is queried live, so the diagram does not imply health checks that the backend does not provide.
+
+## 2026-12-03 — CPU-only Training Dependencies
+- **CPU-specific PyTorch wheels:** the Airflow worker and local training flow do not require a GPU, so the training requirements pin CPU wheels and avoid installing CUDA libraries.
+- **Separate package index:** the CPU wheel index is an extra index, leaving PyPI available for the other pinned training dependencies.
+- **Runtime isolation:** these training-only pins do not change the audio-engine inference requirements or default service image.
+
 ## 2026-12-02 — Architecture, RAG Store, & LLM Serving Trade-offs
 - **Qdrant vs. FAISS:** Qdrant is required/supported by the project specification and runs as a dedicated HTTP microservice with persistent storage (`qdrant_data`), payload filtering, and clean separation from `agent-orchestrator`. FAISS would require embedding the index inside an application process and building a custom persistence layer.
 - **Ollama / GGUF vs. vLLM:** Ollama runs quantized GGUF models on CPU or consumer GPUs (6–8 GB VRAM) with zero extra serving boilerplate and matches the specification; vLLM targets datacenter GPUs with high-throughput PagedAttention and is unnecessary for local single-clinician demos.

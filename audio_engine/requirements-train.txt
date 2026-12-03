@@ -1,8 +1,10 @@
 -r requirements.txt
+--extra-index-url https://download.pytorch.org/whl/cpu
+matplotlib==3.11.2
 mlflow==2.22.5
 onnx==1.23.2
 pandas==2.3.3
 scikit-learn==1.9.1
 skl2onnx==1.20.0
-torch==2.15.0
-torchvision==0.29.2
+torch==2.15.0+cpu
+torchvision==0.29.2+cpu

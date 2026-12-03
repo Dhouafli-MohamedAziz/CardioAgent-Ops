@@ -94,7 +94,7 @@ If the real deadline is later, do Track A first, then Track B in order.
 
 - **Qdrant instead of FAISS.** The PDF explicitly names Qdrant/ChromaDB, and Qdrant is already integrated. Document this as a deliberate choice in `LEARNING.md`.
 - **Docker Compose instead of Kubernetes.** The PDF requires Compose; K8s is a professor-side theme and not needed for the deliverable.
-- **GitHub Actions instead of Jenkins/Airflow.** The PDF requires GitHub Actions; adding Jenkins/Airflow adds no grading value.
+- **GitHub Actions remains CI/CD; optional Airflow handles local training orchestration.** The PDF requires GitHub Actions for CI. A manual-only Airflow Compose profile is available for dataset/training experiments; it is not part of CI or production deployment.
 - **Ollama instead of vLLM.** Ollama already runs quantized GGUF and matches the PDF. vLLM is optional if a GPU is available.
 - **No LangFlow.** Visual workflow tooling is not needed; the LangGraph code is the deliverable.
 
@@ -102,7 +102,7 @@ If the real deadline is later, do Track A first, then Track B in order.
 
 - Kubernetes deployment.
 - Model pruning.
-- Airflow pipelines.
+- Production Airflow deployment and automatic model promotion.
 - Langfuse/LangSmith hosted integration (optional if an account/key is available; otherwise use MLflow + custom metrics).
 
 ---
@@ -304,7 +304,7 @@ Goal: complete the PDF's "Guardrails & Industrialisation" requirement.
 ### Acceptance (met)
 - [x] New guardrail tests exist for output refusal, PII redaction, and injected retrieved text.
 - [x] No raw PII or audio appears in logs (verified live for an email-bearing prompt).
-- [x] All tests pass offline: api-gateway 16, agent-orchestrator 11, full suite 68.
+- [x] All tests pass offline: api-gateway 16, agent-orchestrator 11, full suite 69.
 - [x] Citations are validated against retrieved evidence and required when evidence exists.
 
 ---

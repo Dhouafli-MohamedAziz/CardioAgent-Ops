@@ -78,6 +78,8 @@ The API Gateway performs initial authentication, rate-limiting, and basic WAV va
 | `file` | Binary (audio/wav) | Yes | Valid WAV audio recording (PCG phonocardiogram). |
 | `session_id` | string (UUIDv4) | No | Optional client tracking correlation ID. |
 | `anonymized_patient_hash` | string (SHA-256) | No | De-identified patient/recording hash (no PII). |
+| `prompt` | string | No | Known diagnosis or clinical context; PII and prompt injection are rejected. |
+| `question` | string | No | Follow-up question about the current recording; re-runs audio/RAG/LLM with the same file and context. |
 
 ### Success Response (`200 OK`)
 - **Content-Type:** `application/json`
@@ -113,6 +115,7 @@ The API Gateway performs initial authentication, rate-limiting, and basic WAV va
     }
   ],
   "clinical_assessment": {
+    "answer": "The recording shows a pathological heart-sound pattern; this screening cannot diagnose a specific condition.",
     "summary": "High acoustic probability of pathological heart sound pattern consistent with systolic murmur.",
     "urgency": "moderate",
     "recommended_actions": [
@@ -135,9 +138,12 @@ The API Gateway performs initial authentication, rate-limiting, and basic WAV va
 > **Guardrail fields:** `clinical_assessment.citations` lists the retrieved
 > evidence IDs used to ground the assessment. Every citation is validated
 > against the retrieved evidence; when evidence is present, at least one is
-> required. Definitive-diagnosis phrases are withheld and replaced with a safe
-> review message. Retrieved evidence is treated as untrusted data and wrapped
-> in `<retrieved_evidence>` tags before the LLM prompt.
+> required. `clinical_assessment.answer` preserves the direct model response
+> shown in follow-up chat. Answers and assessment fields are length-limited;
+> definitive diagnoses and unsupported specific-condition inferences are
+> withheld and replaced with a safe review message. Retrieved evidence is
+> treated as untrusted data and wrapped in `<retrieved_evidence>` tags before
+> the LLM prompt.
 
 ## 3. Agent Orchestrator ➔ Audio Engine (`POST /predict`)
 
@@ -152,6 +158,8 @@ The Audio Engine executes deterministic signal preprocessing, windowing, feature
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `file` | Binary (audio/wav) | Yes | Raw 16-bit PCM WAV stream. |
+| `prompt` | string | No | Known diagnosis or clinical context supplied by the clinician. |
+| `question` | string | No | Follow-up question; added to both RAG retrieval and the LLM request for a grounded answer. |
 
 ### Success Response (`200 OK`)
 - **Content-Type:** `application/json`
@@ -337,3 +345,37 @@ The LLM Server (Ollama / OpenAI-compatible endpoint) provides clinical reasoning
   }
 }
 ```
+
+---
+
+## 7. Gateway Model Report API
+
+The browser dashboard reads completed aggregate benchmark reports from the gateway. The configured report directory is mounted read-only; the API does not expose host paths, manifests, audio, ONNX files, or arbitrary files from that directory.
+
+### List reports
+- **Method:** `GET`
+- **Path:** `/api/model-reports`
+- **Success:** `200 OK`, newest completed report first.
+
+```json
+[
+  {
+    "id": "opaque-report-id",
+    "selected_model": "custom_cnn",
+    "generated_at": "2026-12-03T03:00:00+00:00",
+    "model_count": 5,
+    "validation_recordings": 559,
+    "held_out_test_available": true
+  }
+]
+```
+
+Only reports containing recording-level metrics and the completed HTML report are listed. An empty array means the report directory is reachable but has no completed benchmark yet.
+
+### Get report and chart
+- **Method:** `GET /api/model-reports/{report_id}`
+- **Path:** `GET /api/model-reports/{report_id}/charts/{chart_key}`
+- **Chart keys:** `model_comparison`, `validation_curves`, `threshold_tradeoff`, `loss_curves`, `held_out_confusion_matrix`
+- **Errors:** `404 REPORT_NOT_FOUND`, `404 REPORT_CHART_NOT_FOUND`, `503 MODEL_REPORTS_UNAVAILABLE`
+
+The report response contains aggregate validation metrics by model, threshold sweep, held-out test metrics for the selected model (when available), and URLs for existing allowlisted PNG charts. Report IDs are opaque and do not contain candidate directory names.

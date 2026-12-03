@@ -3,117 +3,366 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CardioAgent-Ops — PCG Clinical Analysis</title>
+  <meta name="theme-color" content="#e9efeb" />
+  <title>CardioAgent-Ops — PCG field guide</title>
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <span class="pulse-dot" aria-hidden="true"></span>
-      <div>
-        <h1>CardioAgent-Ops</h1>
-        <p class="subtitle">Multi-Agent Cardio-Acoustic Decision Support</p>
-      </div>
+  <header class="site-header">
+    <a class="brand" href="/" aria-label="CardioAgent home">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 42 32">
+          <path d="M2 17h8l4-11 7 22 6-16 4 5h9" />
+        </svg>
+      </span>
+      <span>
+        <span class="brand-eyebrow">PCG field guide</span>
+        <strong>CardioAgent</strong>
+      </span>
+    </a>
+    <nav class="primary-nav" aria-label="Main sections">
+      <button class="nav-button is-current" type="button" data-view-target="analysis" aria-pressed="true">Recording</button>
+      <button class="nav-button" type="button" data-view-target="reports" aria-pressed="false">Model report</button>
+      <button class="nav-button" type="button" data-view-target="architecture" aria-pressed="false">How it works</button>
+    </nav>
+    <div class="system-status">
+      <span class="status-light" aria-hidden="true"></span>
+      <span id="health-badge" role="status">Checking services</span>
     </div>
-    <div id="health-badge" class="badge badge-neutral">Checking gateway...</div>
   </header>
 
-  <main class="container">
-    <section class="card upload-card">
-      <h2>1. Upload Phonocardiogram (.wav)</h2>
-      <form id="pcg-form">
-        <label id="dropzone" class="dropzone" for="wav-input">
-          <input id="wav-input" type="file" accept=".wav,audio/wav" required />
-          <span id="file-label" class="dropzone-title">Drop a 16-bit PCM .wav file here or click to browse</span>
-          <span class="dropzone-hint">Resampled to 2000 Hz • 2.0s sliding windows • Privacy-safe SHA-256 logging</span>
-        </label>
+  <main class="page-shell">
+    <section class="page-view" id="analysis-view" aria-labelledby="analysis-title">
+      <div class="hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow">Cardio-acoustic screening · one recording at a time</p>
+          <h1 id="analysis-title">Hear the pattern.<br /><em>See what the model saw.</em></h1>
+          <p class="hero-description">
+            Add a heart-sound recording to see its waveform, the model’s score across time,
+            and the evidence used to shape the summary.
+          </p>
+          <p class="clinical-note">
+            <span class="note-mark" aria-hidden="true">i</span>
+            This is a screening aid, not a diagnosis. A model score is not a measure of certainty about a person’s health.
+          </p>
+          <svg class="hero-trace" viewBox="0 0 740 80" role="img" aria-label="Illustrative phonocardiogram trace">
+            <path d="M0 43h120l13-3 9 3 12-1 12-26 8 53 12-38 8 12h75l13-3 9 3 12-1 12-27 8 54 12-39 8 13h95l13-3 9 3 12-1 12-27 8 53 12-38 8 13h125" />
+          </svg>
+          <p class="trace-caption"><span>Illustration only</span><span>Not a measurement</span></p>
+        </div>
 
-        <audio id="audio-preview" class="audio-preview hidden" controls></audio>
+        <section class="upload-panel" aria-labelledby="upload-title">
+          <div class="panel-topline">
+            <p class="eyebrow">Start with a WAV file</p>
+            <span class="step-tag">01 / RECORDING</span>
+          </div>
+          <h2 id="upload-title">Bring a sound into view</h2>
+          <p class="panel-description">Use a 16-bit PCM WAV recording. Nothing is sent until you choose an analysis action.</p>
 
-        <div class="form-grid">
-          <div class="field">
-            <label for="prompt-input">Clinician Note (Optional)</label>
-            <input id="prompt-input" type="text" maxlength="1000" placeholder="e.g. Patient reports exertional dyspnea, systolic murmur" />
-          </div>
-          <div class="field">
-            <label for="api-key-input">API Key (Optional)</label>
-            <input id="api-key-input" type="password" placeholder="X-API-Key if enabled" />
-          </div>
-          <div class="field">
-            <label for="session-input">Session ID (UUIDv4, Optional)</label>
-            <div class="inline-group">
-              <input id="session-input" type="text" placeholder="Auto-generated if empty" />
-              <button type="button" id="gen-uuid-btn" class="btn btn-secondary">UUID</button>
+          <label class="file-drop" id="dropzone" for="wav-input">
+            <input id="wav-input" class="file-input" type="file" accept=".wav,audio/wav" required />
+            <span class="upload-icon" aria-hidden="true">
+              <svg viewBox="0 0 32 32"><path d="M16 22V5m0 0-6 6m6-6 6 6M5 19v8h22v-8" /></svg>
+            </span>
+            <strong id="file-label">Choose or drop a WAV recording</strong>
+            <span class="drop-hint">WAV · maximum size follows the gateway limit</span>
+          </label>
+
+          <div id="recording-preview" class="recording-preview hidden">
+            <div class="preview-heading">
+              <div>
+                <span class="eyebrow">Local preview</span>
+                <strong id="recording-duration">—</strong>
+              </div>
+              <span id="recording-state" class="preview-state">Ready to analyze</span>
             </div>
+            <audio id="audio-preview" controls aria-label="Preview selected recording"></audio>
+            <svg id="waveform" class="waveform" viewBox="0 0 1000 140" preserveAspectRatio="none" role="img" aria-label="Selected recording waveform"></svg>
+            <div class="time-axis"><span>0 seconds</span><span id="waveform-end">—</span></div>
           </div>
-          <div class="field">
-            <label for="hash-input">Patient SHA-256 Hash (Optional)</label>
-            <input id="hash-input" type="text" maxlength="64" placeholder="64-hex anonymized identifier" />
+
+          <div class="field context-field">
+            <label for="prompt-input">Optional context</label>
+            <input id="prompt-input" type="text" maxlength="1000" autocomplete="off"
+              placeholder="For example: known murmur" />
+            <span class="field-hint">Do not enter names, dates of birth, or other identifying details.</span>
           </div>
-        </div>
 
-        <div class="actions">
-          <button type="submit" id="analyze-btn" class="btn btn-primary">Analyze PCG (JSON)</button>
-          <button type="button" id="stream-btn" class="btn btn-accent">Stream Pipeline (SSE)</button>
-        </div>
-      </form>
+          <details class="advanced-options">
+            <summary>Advanced request options</summary>
+            <div class="advanced-grid">
+              <div class="field">
+                <label for="api-key-input">API key</label>
+                <input id="api-key-input" type="password" autocomplete="off" placeholder="Only if your gateway requires one" />
+              </div>
+              <div class="field">
+                <label for="session-input">Session ID</label>
+                <div class="inline-field">
+                  <input id="session-input" type="text" autocomplete="off" placeholder="Optional UUID" />
+                  <button type="button" id="gen-uuid-btn" class="quiet-button">New</button>
+                </div>
+              </div>
+              <div class="field field-wide">
+                <label for="hash-input">Pseudonymous patient hash</label>
+                <input id="hash-input" type="text" maxlength="64" autocomplete="off" placeholder="64 hexadecimal characters, never a patient name or ID" />
+              </div>
+            </div>
+          </details>
 
-      <div id="stage-bar" class="stage-bar hidden">
-        <div class="stage" data-stage="audio_agent">1. AudioAgent (ONNX)</div>
-        <div class="stage" data-stage="knowledge_rag_agent">2. KnowledgeRAG (Qdrant)</div>
-        <div class="stage" data-stage="reasoning_llm_agent">3. ReasoningLLM</div>
+          <div class="action-row">
+            <button type="button" id="analyze-btn" class="button button-primary">Analyze recording</button>
+            <button type="button" id="stream-btn" class="button button-secondary">Watch system steps</button>
+          </div>
+
+          <div id="stage-bar" class="stage-list hidden" aria-live="polite">
+            <div class="stage" data-stage="audio_agent"><span>1</span><b>Read the sound</b></div>
+            <div class="stage" data-stage="knowledge_rag_agent"><span>2</span><b>Find relevant guidance</b></div>
+            <div class="stage" data-stage="reasoning_llm_agent"><span>3</span><b>Prepare a summary</b></div>
+          </div>
+          <div id="error-box" class="error-box hidden" role="alert"></div>
+        </section>
       </div>
 
-      <div id="error-box" class="error-box hidden" role="alert"></div>
+      <section id="results-section" class="results-section hidden" aria-labelledby="result-title" aria-live="polite">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">Recording readout</p>
+            <h2 id="result-title">What the model returned</h2>
+          </div>
+          <span class="step-tag">02 / RESULT</span>
+        </div>
+
+        <div class="result-grid">
+          <article class="result-card score-card">
+            <div class="card-heading">
+              <div>
+                <p class="eyebrow">Acoustic classification</p>
+                <h3>Model score</h3>
+              </div>
+              <span id="label-pill" class="classification-pill">—</span>
+            </div>
+            <div class="score-reading">
+              <strong id="prob-value">—</strong>
+              <span>pathological-class score</span>
+            </div>
+            <div class="score-scale" role="img" aria-label="Model score compared with the configured decision threshold">
+              <div id="prob-bar" class="score-fill"></div>
+              <span id="threshold-mark" class="threshold-mark"></span>
+            </div>
+            <div class="scale-labels"><span>0</span><span id="threshold-label">Threshold —</span><span>100%</span></div>
+            <p class="plain-explanation">
+              A score above the configured threshold is labeled “pathological” by this model.
+              It does not confirm a condition.
+            </p>
+            <div class="key-metrics">
+              <div><span>Recording length</span><strong id="duration-value">—</strong></div>
+              <div><span>Analysis windows</span><strong id="windows-value">—</strong></div>
+            </div>
+            <details class="technical-detail">
+              <summary>Model and signal details</summary>
+              <p id="signal-meta" class="detail-copy"></p>
+              <p id="model-meta" class="detail-copy"></p>
+            </details>
+          </article>
+
+          <article class="result-card timeline-card">
+            <div class="card-heading">
+              <div>
+                <p class="eyebrow">Across the recording</p>
+                <h3>Window-by-window scores</h3>
+              </div>
+              <span class="legend-chip"><i></i> Above threshold</span>
+            </div>
+            <p class="card-intro">Each segment is one overlapping audio window. Color marks whether its score crosses the threshold.</p>
+            <div id="window-bars" class="window-bars" role="list" aria-label="Model scores across audio windows"></div>
+            <div class="time-axis"><span>Beginning</span><span>End</span></div>
+            <div class="quality-strip">
+              <div><span class="quality-icon">≈</span><span>Signal level</span><strong id="quality-rms">—</strong></div>
+              <div><span class="quality-icon">⌁</span><span>Clipping</span><strong id="quality-clipping">—</strong></div>
+              <div><span class="quality-icon">○</span><span>Silence check</span><strong id="quality-silence">—</strong></div>
+            </div>
+          </article>
+
+          <article class="result-card assessment-card">
+            <div class="card-heading">
+              <div>
+                <p class="eyebrow">Language model summary</p>
+                <h3>Suggested follow-up</h3>
+              </div>
+              <span id="urgency-pill" class="classification-pill">—</span>
+            </div>
+            <p id="assessment-summary" class="assessment-summary"></p>
+            <h4>Possible next steps</h4>
+            <ul id="actions-list" class="actions-list"></ul>
+            <details class="technical-detail">
+              <summary>Services and response time</summary>
+              <p id="telemetry-line" class="detail-copy"></p>
+            </details>
+          </article>
+
+          <article class="result-card evidence-card">
+            <div class="card-heading">
+              <div>
+                <p class="eyebrow">Reference material</p>
+                <h3>Guidance considered</h3>
+              </div>
+              <span class="step-tag">03 / CONTEXT</span>
+            </div>
+            <div id="evidence-list" class="evidence-list"></div>
+          </article>
+
+          <article class="result-card follow-up-card">
+            <div class="card-heading">
+              <div>
+                <p class="eyebrow">Ask a follow-up</p>
+                <h3>Explore this result</h3>
+              </div>
+            </div>
+            <p class="card-intro">Questions run a fresh analysis. Do not include personal identifiers. Answers depend on the configured language model and guidance sources.</p>
+            <div id="conversation" class="conversation" aria-live="polite"></div>
+            <form id="follow-up-form" class="follow-up-form">
+              <label for="question-input">Your question</label>
+              <textarea id="question-input" rows="3" maxlength="1000" required
+                placeholder="What does this screening result mean?"></textarea>
+              <button type="submit" id="ask-btn" class="button button-primary">Ask about this result</button>
+            </form>
+          </article>
+        </div>
+      </section>
     </section>
 
-    <section id="results-section" class="results-grid hidden">
-      <article class="card">
-        <div class="card-header">
-          <h2>2. Acoustic Classification</h2>
-          <span id="label-pill" class="badge">--</span>
+    <section class="page-view hidden" id="reports-view" aria-labelledby="reports-title">
+      <div class="page-intro">
+        <p class="eyebrow">Evidence before enthusiasm</p>
+        <h1 id="reports-title">Model report</h1>
+        <p>Compare candidates on recordings the model did not train on. Validation guides selection; the held-out test is shown separately.</p>
+        <p class="clinical-note">
+          <span class="note-mark" aria-hidden="true">i</span>
+          These are research and screening metrics, not proof of clinical performance.
+        </p>
+      </div>
+      <div id="report-error" class="error-box hidden" role="alert"></div>
+      <div id="report-empty" class="empty-state hidden">
+        <span class="empty-mark" aria-hidden="true">∿</span>
+        <p class="eyebrow">No complete report found</p>
+        <h2>The next benchmark will appear here</h2>
+        <p>A report is published only after model evaluation and chart generation finish. No results are fabricated for this view.</p>
+        <button type="button" class="text-button" data-view-target="architecture">See how the benchmark works →</button>
+      </div>
+      <div id="report-loading" class="loading-note">Looking for completed benchmark reports…</div>
+      <div id="report-content" class="hidden">
+        <div class="report-toolbar">
+          <label for="report-select">Benchmark run</label>
+          <select id="report-select"></select>
+          <span id="report-generated" class="report-date"></span>
         </div>
-        <div class="metric-row">
-          <div>
-            <span class="metric-label">Pathological Probability</span>
-            <strong id="prob-value" class="metric-big">--</strong>
+        <div id="report-summary" class="report-summary"></div>
+        <div id="report-metrics" class="report-metrics"></div>
+        <div id="report-charts" class="report-charts"></div>
+        <section class="report-table-section">
+          <div class="section-heading">
+            <div><p class="eyebrow">Candidate comparison</p><h2>Validation metrics by recording</h2></div>
           </div>
-          <div>
-            <span class="metric-label">Duration</span>
-            <strong id="duration-value" class="metric-big">--</strong>
+          <div class="table-wrap">
+            <table class="model-table">
+              <thead>
+                <tr><th scope="col">Model</th><th scope="col">Precision</th><th scope="col">Recall</th><th scope="col">F1</th><th scope="col">Specificity</th><th scope="col">ROC–AUC</th><th scope="col">Avg. precision</th></tr>
+              </thead>
+              <tbody id="model-table-body"></tbody>
+            </table>
           </div>
-          <div>
-            <span class="metric-label">Windows</span>
-            <strong id="windows-value" class="metric-big">--</strong>
+          <p class="table-note">Precision and recall describe different trade-offs. Use the threshold chart to see how changing the cutoff shifts them.</p>
+        </section>
+        <section id="test-results" class="test-results"></section>
+        <section class="model-family-section">
+          <div class="section-heading">
+            <div><p class="eyebrow">What was compared</p><h2>Five ways to read a sound</h2></div>
           </div>
-        </div>
-        <div class="progress-track">
-          <div id="prob-bar" class="progress-fill"></div>
-        </div>
-        <h3>Window Probabilities</h3>
-        <div id="window-bars" class="window-bars"></div>
-        <p id="signal-meta" class="meta-line"></p>
-        <p id="model-meta" class="meta-line"></p>
-      </article>
+          <div class="model-family-grid">
+            <article class="model-family"><span class="family-glyph">TREE</span><h3>Decision tree</h3><p>Branches through measured sound features. Easy to sketch, but small trees can miss subtle patterns.</p><div class="family-flow">Features <b>→</b> branches <b>→</b> score</div></article>
+            <article class="model-family"><span class="family-glyph">RBF</span><h3>RBF support-vector machine</h3><p>Finds a boundary between feature patterns. A useful small-data baseline; its reasoning is less direct to inspect.</p><div class="family-flow">Features <b>→</b> boundary <b>→</b> score</div></article>
+            <article class="model-family"><span class="family-glyph">CNN</span><h3>Custom CNN</h3><p>Learns local shapes in a Mel spectrogram, such as repeated frequency and timing patterns.</p><div class="family-flow">Spectrogram <b>→</b> filters <b>→</b> score</div></article>
+            <article class="model-family"><span class="family-glyph">18-L</span><h3>ResNet-18 transfer</h3><p>Adapts a residual image network to one-channel sound maps, with optional pretrained weights.</p><div class="family-flow">Spectrogram <b>→</b> residual blocks <b>→</b> score</div></article>
+            <article class="model-family"><span class="family-glyph">ATTN</span><h3>CNN–Transformer hybrid</h3><p>A CNN summarizes frequency patterns; a transformer models how those patterns change over time.</p><div class="family-flow">Spectrogram <b>→</b> CNN <b>→</b> timeline attention</div></article>
+          </div>
+        </section>
+        <details class="glossary">
+          <summary>Metric guide: what do these numbers mean?</summary>
+          <dl>
+            <div><dt>Precision</dt><dd>Among recordings flagged by the model, how many were pathological in the reference labels.</dd></div>
+            <div><dt>Recall</dt><dd>Among pathological recordings in the reference labels, how many the model flagged.</dd></div>
+            <div><dt>F1</dt><dd>A single balance of precision and recall; it can hide which trade-off is being made.</dd></div>
+            <div><dt>Specificity</dt><dd>Among normal recordings in the reference labels, how many the model left unflagged.</dd></div>
+            <div><dt>ROC–AUC</dt><dd>How well the scores rank the two classes across thresholds; it does not choose a safe threshold.</dd></div>
+            <div><dt>Average precision</dt><dd>A summary of the precision–recall curve, useful when classes are imbalanced.</dd></div>
+          </dl>
+        </details>
+      </div>
+    </section>
 
-      <article class="card">
-        <div class="card-header">
-          <h2>3. Clinical Assessment</h2>
-          <span id="urgency-pill" class="badge">--</span>
+    <section class="page-view hidden" id="architecture-view" aria-labelledby="architecture-title">
+      <div class="page-intro">
+        <p class="eyebrow">A guided tour of the system</p>
+        <h1 id="architecture-title">One recording.<br /><em>Six services. One analysis path.</em></h1>
+        <p>The web page sends a WAV to the gateway. The orchestrator coordinates sound analysis, guideline retrieval, and a language-model summary.</p>
+      </div>
+      <section class="architecture-panel">
+        <div class="section-heading">
+          <div><p class="eyebrow">Live analysis path</p><h2>From sound to supported summary</h2></div>
+          <span class="step-tag">REQUEST FLOW</span>
         </div>
-        <p id="assessment-summary" class="summary-text"></p>
-        <h3>Recommended Actions</h3>
-        <ul id="actions-list" class="actions-list"></ul>
-        <h3>Pipeline Latency</h3>
-        <p id="telemetry-line" class="meta-line"></p>
-      </article>
+        <div class="flow-map" role="list" aria-label="Request flow through CardioAgent services">
+          <article class="flow-node user-node" role="listitem"><span class="node-type">YOU</span><h3>Browser</h3><p>Choose and preview a WAV.</p></article>
+          <span class="flow-arrow" aria-hidden="true">→</span>
+          <article class="flow-node gateway-node" role="listitem"><span class="node-type">01 · PORT 8000</span><h3>API gateway</h3><p>Checks the file and request, then forwards it.</p></article>
+          <span class="flow-arrow" aria-hidden="true">→</span>
+          <article class="flow-node orchestrator-node" role="listitem"><span class="node-type">02 · PORT 8001</span><h3>Agent orchestrator</h3><p>Runs the three analysis steps in order.</p></article>
+        </div>
+        <div class="agent-lane" aria-label="Three orchestrated analysis steps">
+          <article class="agent-step"><span>STEP A</span><h3>Audio agent</h3><p>Calls the audio engine to resample, quality-check, and score windows.</p><div class="service-link">Audio engine · :8002</div></article>
+          <span class="lane-arrow" aria-hidden="true">↓</span>
+          <article class="agent-step"><span>STEP B</span><h3>Knowledge retrieval</h3><p>Searches cardiology references and returns relevant excerpts.</p><div class="service-link">Vector database · :6333</div></article>
+          <span class="lane-arrow" aria-hidden="true">↓</span>
+          <article class="agent-step"><span>STEP C</span><h3>Reasoning summary</h3><p>Combines the score and retrieved evidence into a guarded summary.</p><div class="service-link">Language model · :11434</div></article>
+        </div>
+        <div class="sidecar-row">
+          <article class="sidecar"><span class="sidecar-mark">↗</span><div><h3>MLflow · :5000</h3><p>Stores model versions and aggregate metrics. It is not in the live request path.</p></div></article>
+          <p class="return-note">The response returns through the orchestrator and gateway to this page.</p>
+        </div>
+      </section>
 
-      <article class="card full-width">
-        <h2>4. Retrieved Clinical Evidence (ESC / AHA-ACC RAG)</h2>
-        <div id="evidence-list" class="evidence-list"></div>
-      </article>
+      <section class="architecture-panel training-panel">
+        <div class="section-heading">
+          <div><p class="eyebrow">Separate from live analysis</p><h2>How models are evaluated</h2></div>
+          <span class="optional-tag">OPTIONAL PROFILE</span>
+        </div>
+        <div class="training-flow">
+          <article><span>INPUT</span><h3>Grouped recordings</h3><p>Train, validation, and test recordings are separated before overlapping windows are made.</p></article>
+          <span aria-hidden="true">→</span>
+          <article><span>BENCHMARK</span><h3>Five model families</h3><p>Each model uses the shared audio preprocessing and feature pipeline.</p></article>
+          <span aria-hidden="true">→</span>
+          <article><span>REPORT</span><h3>Aggregate evidence</h3><p>Metrics and charts are written without recording names or patient identifiers.</p></article>
+        </div>
+        <p class="architecture-footnote">Airflow can orchestrate a future run, but it does not promote a candidate automatically. A held-out test result is reported only after validation-based selection.</p>
+      </section>
+
+      <section class="architecture-panel boundaries-panel">
+        <div class="section-heading">
+          <div><p class="eyebrow">Where the boundaries are</p><h2>What each part can see</h2></div>
+        </div>
+        <div class="boundary-grid">
+          <article><h3>Audio stays an input</h3><p>The WAV is used for the requested analysis. Logs record hashes and aggregate technical metrics, not raw audio or file names.</p></article>
+          <article><h3>Guidance is not a diagnosis</h3><p>Retrieved excerpts provide context. The screen does not replace a clinician’s assessment or confirm a condition.</p></article>
+          <article><h3>Model candidates stay separate</h3><p>Benchmark output is a report and candidate artifact. Serving-model promotion remains an explicit review step.</p></article>
+        </div>
+      </section>
     </section>
   </main>
+
+  <footer class="site-footer">
+    <span>CardioAgent · local research interface</span>
+    <span>Screening support only · not a diagnosis</span>
+  </footer>
 
   <script src="/static/app.js"></script>
 </body>

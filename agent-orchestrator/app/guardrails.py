@@ -5,6 +5,7 @@ import re
 from app.schemas import ClinicalAssessment, ClinicalEvidence
 
 MAX_SUMMARY_CHARS = 2000
+MAX_ANSWER_CHARS = 4000
 
 _INJECTION_PATTERNS = (
     re.compile(
@@ -35,12 +36,37 @@ _FORBIDDEN_DIAGNOSIS_PATTERNS = (
         re.compile(r"\bthis\s+confirms\s+(the\s+)?diagnos", re.IGNORECASE),
     ),
     ("we_diagnose", re.compile(r"\bwe\s+diagnose\b", re.IGNORECASE)),
+    (
+        "specific_condition_inference",
+        re.compile(
+            r"\b(?:(?:strongly|highly)\s+)?"
+            r"(?:indicates?|suggests?|shows?|reveals?|predicts?|"
+            r"classifies?|identifies?|detects?|points?\s+to|"
+            r"is\s+(?:consistent|compatible)\s+with|aligns?\s+with|"
+            r"diagnostic\s+of|(?:possible|probable|likely))\s+"
+            r"(?:(?:the\s+)?(?:presence|signs?)\s+of\s+)?"
+            r"(?:(?:mild|moderate|severe|pathological|abnormal)\s+)?"
+            r"(?:aortic\s+stenosis|aortic\s+regurgitation|"
+            r"mitral\s+stenosis|mitral\s+regurgitation|"
+            r"tricuspid\s+(?:stenosis|regurgitation)|"
+            r"pulmonary\s+regurgitation|"
+            r"hypertrophic\s+cardiomyopathy|dilated\s+cardiomyopathy|"
+            r"coronary\s+artery\s+disease|heart\s+failure|"
+            r"myocardial\s+infarction|atrial\s+fibrillation)\b",
+            re.IGNORECASE,
+        ),
+    ),
 )
 
 _SAFE_SUMMARY = (
     "The generated response contained a definitive diagnostic claim and was "
     "withheld. Acoustic findings and retrieved guideline evidence are shown for "
     "clinician review."
+)
+_SAFE_ANSWER = (
+    "I can't diagnose a specific heart condition from this recording. The audio "
+    "model screens only for a normal or pathological sound pattern; a qualified "
+    "clinician should assess any suspected condition."
 )
 _SAFE_ACTIONS = [
     "Review the acoustic classification and the retrieved guideline evidence.",
@@ -75,6 +101,11 @@ def sanitize_assessment(
 ) -> tuple[ClinicalAssessment, list[str]]:
     """Sanitize the LLM assessment and enforce length and citation rules."""
     violations: list[str] = []
+    answer = assessment.answer.strip()
+    if len(answer) > MAX_ANSWER_CHARS:
+        answer = answer[: MAX_ANSWER_CHARS - 3].rstrip() + "..."
+        violations.append("answer_truncated")
+
     summary = assessment.summary.strip()
 
     if len(summary) > max_summary_chars:
@@ -86,9 +117,10 @@ def sanitize_assessment(
         for action in assessment.recommended_actions
         if action.strip()
     ]
-    forbidden = _find_forbidden_diagnosis(" ".join([summary, *actions]))
+    forbidden = _find_forbidden_diagnosis(" ".join([answer, summary, *actions]))
     if forbidden:
         violations.append("definitive_diagnosis_claim")
+        answer = _SAFE_ANSWER
         summary = _SAFE_SUMMARY
         actions = list(_SAFE_ACTIONS)
 
@@ -107,6 +139,7 @@ def sanitize_assessment(
             violations.append("invalid_citations_removed")
 
     sanitized = ClinicalAssessment(
+        answer=answer,
         summary=summary,
         urgency=assessment.urgency,
         recommended_actions=actions,
