@@ -1,4 +1,4 @@
-"""Manual Airflow pipeline for producing a validated PCG model candidate."""
+"""Manual Airflow pipeline with visible preprocessing and model-level tasks."""
 
 from __future__ import annotations
 
@@ -16,11 +16,12 @@ from orchestration.cardio_airflow.workflow import (
     exception_type_from_stderr,
     run_artifact_dir,
     validate_candidate,
-    validate_manifest,
+)
+from orchestration.cardio_airflow.workflow import (
+    validate_manifest as validate_manifest_file,
 )
 
 logger = logging.getLogger(__name__)
-
 
 def _run_command(
     command: list[str],
@@ -50,10 +51,12 @@ def _run_command(
             if line.startswith(
                 (
                     "FEATURE_EXTRACTION_PROGRESS ",
+                    "FEATURE_CACHE_COMPLETE ",
                     "TRAINING_PROGRESS ",
                     "MODEL_COMPLETE ",
                     "BENCHMARK_SELECTED ",
                     "HELD_OUT_TEST_COMPLETE ",
+                    "CANDIDATE_REPORT_COMPLETE ",
                 )
             ):
                 logger.info("%s", line)
@@ -77,7 +80,10 @@ def _run_command(
 
 @dag(
     dag_id="cardio_pcg_training",
-    description="Build a PCG manifest, train a benchmark, and validate a model candidate.",
+    description=(
+        "Prepare shared features, train five visible model tasks, select on validation, "
+        "evaluate held-out test once, and validate the exported candidate."
+    ),
     start_date=pendulum.datetime(2026, 1, 1, tz="UTC"),
     schedule=None,
     catchup=False,
@@ -85,7 +91,7 @@ def _run_command(
     tags=["cardio", "mlops"],
 )
 def cardio_pcg_training():
-    """Build and validate a benchmark candidate without promoting it to serving."""
+    """Run all real benchmark stages without promoting a candidate to serving."""
 
     @task
     def build_manifest() -> str:
@@ -108,6 +114,7 @@ def cardio_pcg_training():
         child_environment = {
             "PATH": os.environ.get("PATH", ""),
             "HOME": os.environ.get("HOME", "/home/airflow"),
+            "MPLCONFIGDIR": os.environ["MPLCONFIGDIR"],
         }
         _run_command(
             command,
@@ -115,7 +122,11 @@ def cardio_pcg_training():
             environment=child_environment,
             stage="Dataset manifest build",
         )
-        counts = validate_manifest(manifest_path)
+        return str(manifest_path)
+
+    @task
+    def validate_dataset_manifest(manifest_path: str) -> str:
+        counts = validate_manifest_file(Path(manifest_path))
         logger.info(
             "manifest_ready kept=%d normal=%d pathological=%d",
             counts["kept"],
@@ -125,23 +136,63 @@ def cardio_pcg_training():
         return str(manifest_path)
 
     @task
-    def train_benchmark(manifest_path: str) -> str:
+    def prepare_features(manifest_path: str) -> str:
         config = WorkflowConfig.from_env()
         run_id = str(get_current_context()["run_id"])
-        candidate_dir = run_artifact_dir(config.candidate_root, run_id)
-        candidate_dir.mkdir(parents=True, exist_ok=True)
+        feature_cache = run_artifact_dir(config.feature_root, run_id) / "features.npz"
+        feature_cache.parent.mkdir(parents=True, exist_ok=True)
         command = [
             str(config.training_python),
             "-m",
-            "training.train_benchmark",
+            "training.staged_benchmark",
+            "prepare",
             "--manifest",
             manifest_path,
+            "--output",
+            str(feature_cache),
+        ]
+        child_environment = {
+            "PATH": os.environ.get("PATH", ""),
+            "HOME": os.environ.get("HOME", "/home/airflow"),
+            "MPLCONFIGDIR": os.environ["MPLCONFIGDIR"],
+        }
+        _run_command(
+            command,
+            working_directory=config.repository_root / "audio_engine",
+            environment=child_environment,
+            stage="Shared feature preparation",
+        )
+        return str(feature_cache)
+
+    def _run_candidate_task(
+        feature_cache: str,
+        model_name: str,
+        previous_result: str | None = None,
+    ) -> str:
+        if previous_result is not None and not Path(previous_result).is_file():
+            raise AirflowException("The preceding model stage did not produce its result")
+        config = WorkflowConfig.from_env()
+        run_id = str(get_current_context()["run_id"])
+        candidate_dir = run_artifact_dir(config.candidate_root, run_id)
+        model_dir = candidate_dir / model_name
+        model_dir.mkdir(parents=True, exist_ok=True)
+        command = [
+            str(config.training_python),
+            "-m",
+            "training.staged_benchmark",
+            "train",
+            "--feature-cache",
+            feature_cache,
+            "--model-name",
+            model_name,
+            "--output-dir",
+            str(model_dir),
             "--tracking-uri",
             config.tracking_uri,
+            "--workflow-run-hash",
+            candidate_dir.name,
             "--epochs",
             str(config.training_epochs),
-            "--output-dir",
-            str(candidate_dir),
         ]
         if not config.use_pretrained:
             command.append("--no-pretrained")
@@ -150,6 +201,7 @@ def cardio_pcg_training():
             "PATH": os.environ.get("PATH", ""),
             "HOME": os.environ.get("HOME", "/home/airflow"),
             "MLFLOW_TRACKING_URI": config.tracking_uri,
+            "MPLCONFIGDIR": os.environ["MPLCONFIGDIR"],
             "MODEL_FILE_NAME": config.model_file_name,
             "MODEL_META_FILE_NAME": config.model_meta_file_name,
         }
@@ -157,7 +209,77 @@ def cardio_pcg_training():
             command,
             working_directory=config.repository_root / "audio_engine",
             environment=child_environment,
-            stage="Audio benchmark",
+            stage=f"Train {model_name}",
+        )
+        return str(model_dir / "model_result.json")
+
+    @task
+    def train_decision_tree(feature_cache: str) -> str:
+        return _run_candidate_task(feature_cache, "decision_tree")
+
+    @task
+    def train_svm_rbf(feature_cache: str, previous_result: str) -> str:
+        return _run_candidate_task(feature_cache, "svm_rbf", previous_result)
+
+    @task
+    def train_custom_cnn(feature_cache: str, previous_result: str) -> str:
+        return _run_candidate_task(feature_cache, "custom_cnn", previous_result)
+
+    @task
+    def train_resnet18_transfer(feature_cache: str, previous_result: str) -> str:
+        return _run_candidate_task(
+            feature_cache,
+            "resnet18_transfer",
+            previous_result,
+        )
+
+    @task
+    def train_transformer_cnn_hybrid(feature_cache: str, previous_result: str) -> str:
+        return _run_candidate_task(
+            feature_cache,
+            "transformer_cnn_hybrid",
+            previous_result,
+        )
+
+    @task
+    def select_test_export_report(feature_cache: str, result_paths: list[str]) -> str:
+        config = WorkflowConfig.from_env()
+        run_id = str(get_current_context()["run_id"])
+        candidate_dir = run_artifact_dir(config.candidate_root, run_id)
+        command = [
+            str(config.training_python),
+            "-m",
+            "training.staged_benchmark",
+            "finalize",
+            "--feature-cache",
+            feature_cache,
+            "--output-dir",
+            str(candidate_dir),
+            "--tracking-uri",
+            config.tracking_uri,
+            "--workflow-run-hash",
+            candidate_dir.name,
+            "--model-file-name",
+            config.model_file_name,
+            "--model-meta-file-name",
+            config.model_meta_file_name,
+        ]
+        for result_path in result_paths:
+            command.extend(["--result", result_path])
+
+        child_environment = {
+            "PATH": os.environ.get("PATH", ""),
+            "HOME": os.environ.get("HOME", "/home/airflow"),
+            "MLFLOW_TRACKING_URI": config.tracking_uri,
+            "MPLCONFIGDIR": os.environ["MPLCONFIGDIR"],
+            "MODEL_FILE_NAME": config.model_file_name,
+            "MODEL_META_FILE_NAME": config.model_meta_file_name,
+        }
+        _run_command(
+            command,
+            working_directory=config.repository_root / "audio_engine",
+            environment=child_environment,
+            stage="Select, test, export, and report",
         )
         return str(candidate_dir)
 
@@ -175,9 +297,22 @@ def cardio_pcg_training():
             metrics["recall_pathological"],
         )
 
-    manifest = build_manifest()
-    candidate = train_benchmark(manifest)
+    manifest = validate_dataset_manifest(build_manifest())
+    feature_cache = prepare_features(manifest)
+    decision_tree_result = train_decision_tree(feature_cache)
+    svm_result = train_svm_rbf(feature_cache, decision_tree_result)
+    custom_cnn_result = train_custom_cnn(feature_cache, svm_result)
+    resnet_result = train_resnet18_transfer(feature_cache, custom_cnn_result)
+    transformer_result = train_transformer_cnn_hybrid(feature_cache, resnet_result)
+    model_results = [
+        decision_tree_result,
+        svm_result,
+        custom_cnn_result,
+        resnet_result,
+        transformer_result,
+    ]
+    candidate = select_test_export_report(feature_cache, model_results)
     validate_model_candidate(candidate)
 
 
-cardio_pcg_training()
+dag = cardio_pcg_training()

@@ -4,12 +4,20 @@ import json
 
 import pytest
 
+from orchestration.cardio_airflow.config import WorkflowConfig
 from orchestration.cardio_airflow.workflow import (
     exception_type_from_stderr,
     run_artifact_dir,
     validate_candidate,
     validate_manifest,
 )
+
+
+def test_workflow_config_reads_shared_feature_root(monkeypatch, tmp_path):
+    feature_root = tmp_path / "feature-cache"
+    monkeypatch.setenv("CARDIO_FEATURE_ROOT", str(feature_root))
+
+    assert WorkflowConfig.from_env().feature_root == feature_root
 
 
 def test_exception_type_from_stderr_excludes_sensitive_message():

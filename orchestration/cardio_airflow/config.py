@@ -26,6 +26,7 @@ class WorkflowConfig:
     dataset_name: str
     dataset_source: Path
     manifest_root: Path
+    feature_root: Path
     candidate_root: Path
     repository_root: Path
     training_python: Path
@@ -69,6 +70,12 @@ class WorkflowConfig:
                 os.getenv(
                     "CARDIO_MANIFEST_ROOT",
                     "/data/processed/airflow/manifests",
+                )
+            ),
+            feature_root=Path(
+                os.getenv(
+                    "CARDIO_FEATURE_ROOT",
+                    "/data/processed/airflow/features",
                 )
             ),
             candidate_root=Path(

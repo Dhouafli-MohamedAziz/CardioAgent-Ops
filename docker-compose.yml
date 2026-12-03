@@ -283,9 +283,11 @@ services:
       CARDIO_DATASET_NAME: ${CARDIO_DATASET_NAME:-ourdataset}
       CARDIO_DATASET_SOURCE: ${CARDIO_DATASET_SOURCE:-/data/source/ourdataset/ourdataset/train}
       CARDIO_MANIFEST_ROOT: ${CARDIO_MANIFEST_ROOT:-/data/processed/airflow/manifests}
+      CARDIO_FEATURE_ROOT: ${CARDIO_FEATURE_ROOT:-/data/processed/airflow/features}
       CARDIO_CANDIDATE_ROOT: ${CARDIO_CANDIDATE_ROOT:-/data/processed/airflow/candidates}
       CARDIO_TRAIN_EPOCHS: ${CARDIO_TRAIN_EPOCHS:-8}
       CARDIO_USE_PRETRAINED: ${CARDIO_USE_PRETRAINED:-false}
+      MPLCONFIGDIR: ${CARDIO_MATPLOTLIB_CACHE_DIR:-/tmp/matplotlib}
       MLFLOW_TRACKING_URI: http://mlflow-server:5000
       MODEL_FILE_NAME: ${MODEL_FILE_NAME:-cardio_model.onnx}
       MODEL_META_FILE_NAME: ${MODEL_META_FILE_NAME:-cardio_model_meta.json}

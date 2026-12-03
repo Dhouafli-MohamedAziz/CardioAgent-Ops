@@ -1,5 +1,12 @@
 # Audio Engine Design Decisions & Engineering Log
 
+## 2026-12-03 — Visible, Model-Level Airflow Benchmark Stages
+- **Shared features with a separate test cache:** extracting train/validation features once avoids repeating expensive preprocessing five times; held-out test arrays are opened only by final evaluation. This reduces leakage risk, at the cost of disk space and per-task cache reloads.
+- **Five explicitly named and chained training tasks:** only one model task is queued at a time, avoiding Celery queued-task expiry while the single worker is busy. This controls CPU and memory pressure but keeps model training sequential even if worker concurrency is later raised.
+- **Validation chooses; held-out test does not:** all candidates are compared with recording-level validation metrics, then only the selected candidate is evaluated once on test data, preserving the existing separation.
+- **Short MLflow runs linked by a run hash:** each model task and final evaluation has its own completed MLflow run tagged with the same opaque workflow hash, avoiding a parent run left open across multiple Airflow task lifetimes.
+- **Candidate remains staged:** the final ONNX and aggregate reports are validated in a run-specific directory; the serving model is never overwritten or automatically promoted.
+
 ## 2026-12-03 — Kubernetes Request Deadline
 - **Shared 60-second deadline:** local LLM inference took about 26 seconds in a measured request, leaving too little room under the original 30-second timeout for normal variation.
 - **Bounded rather than unlimited wait:** gateway and orchestrator deadlines stay aligned and finite, avoiding an unbounded clinical request while allowing slower local inference.

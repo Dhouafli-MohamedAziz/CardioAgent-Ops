@@ -17,7 +17,7 @@ All services run as non-root containers on a shared Docker bridge network (`dock
 | **llm-server** | `llm-server/` | `11434` | 3.11 | OpenAI-compatible `/v1/chat/completions` (`grounded` offline fallback or `ollama` proxy) |
 | **mlflow-server** | `mlflow-server/` | `5000` | 3.11 | MLflow Tracking Server (SQLite backend + HTTP artifact proxy + Model Registry) |
 | **ollama** *(optional profile)* | — | `11435` | — | Optional quantized GGUF runner (`docker compose --profile ollama up -d`) |
-| **Airflow** *(optional profile)* | `orchestration/airflow/` | `8080` | 3.13 | Manual manifest and benchmark orchestration; isolated worker, separate Postgres metadata DB and Redis broker |
+| **Airflow** *(optional profile)* | `orchestration/airflow/` | `8080` | 3.13 | Manual staged training DAG with shared feature preparation, five named model tasks, validation selection, held-out evaluation, and candidate checks |
 
 Persistent Docker volumes: `mlflow_data`, `qdrant_data`, `hf_cache`, and `ollama_data`; optional Airflow adds `airflow_logs`, `airflow_postgres_data`, and `airflow_torch_cache`.
 
@@ -65,7 +65,9 @@ For `POST /analyze_pcg/stream`, `agent-orchestrator` emits SSE events per LangGr
 3. **LLM Fine-Tuning (`llm_finetuning/`):**
    * `train_qlora.py` runs 4-bit NF4 QLoRA (PEFT + TRL `SFTTrainer`) on `data/cardio_instructions.jsonl` (108 curated cardiology records), logs parameters/loss/adapter artifacts to MLflow, and pairs with `llm-server/Modelfile` for quantized serving.
 4. **Optional Airflow orchestration (`orchestration/airflow/`):**
-   * The manual `cardio_pcg_training` DAG builds a run-specific manifest, runs the existing five-model benchmark in a separate training environment, and validates staged model artifacts.
+   * The manual `cardio_pcg_training` DAG shows `build_manifest` → `validate_dataset_manifest` → `prepare_features` → `train_decision_tree` → `train_svm_rbf` → `train_custom_cnn` → `train_resnet18_transfer` → `train_transformer_cnn_hybrid` → `select_test_export_report` → `validate_model_candidate`.
+   * Shared train/validation features are extracted once before the separate Decision Tree, RBF-SVM, CNN, ResNet-18, and Transformer-CNN tasks; held-out test features are stored separately and opened only by the final evaluation stage.
+   * After all model tasks finish, the DAG selects by recording-level validation recall (ties use F1 then ROC-AUC), evaluates the selected model once on the held-out test split, exports ONNX and reports, and validates the candidate bundle.
    * Raw data is mounted read-only in the worker. Only manifest/candidate paths and allowlisted aggregate progress/metrics pass through Airflow task metadata; model promotion remains a separate reviewed action.
 
 ---
